@@ -51,6 +51,19 @@ npm run build
 
 ## Deployment
 
-Deploy to Vercel from the Git repository. Add the environment variables in the Vercel project settings (do not upload `.env.local`), set `NEXT_PUBLIC_APP_URL`, and add the production URL to Supabase Auth redirects. Apply all pending SQL migrations to the production Supabase project before testing. Verify sign-in, tenant isolation, source links, record writes, API error paths, and that outreach remains draft-only in a preview deployment.
+### Why the GitHub Pages URL returns 404
+
+`https://kushagramishra1.github.io/Multi-Agent-System/` is a GitHub Pages URL, but this repository does not currently have a Pages site configured or published. More importantly, this app uses the server route handlers `/api/discover` and `/api/outreach`. GitHub Pages only serves static files, so it cannot run those routes or host this app as a working production service. Do not enable a static export as a workaround; it would remove core functionality.
+
+### Deploy on Vercel
+
+Yes—Vercel is the recommended option for this Next.js app because it runs the app and its server routes. To deploy:
+
+1. Import `kushagramishra1/Multi-Agent-System` into Vercel and keep the detected Next.js framework and repository-root settings.
+2. Add the environment variables listed above in the Vercel project settings. Do not upload `.env.local`. Set `NEXT_PUBLIC_APP_URL` to the final Vercel production URL.
+3. Apply all pending SQL migrations to the production Supabase project. Set Supabase Auth's site URL and redirect allowlist to include the Vercel production URL.
+4. Deploy and verify sign-in, tenant isolation, source links, record writes, API error paths, and that outreach remains draft-only. Redeploy after changing environment variables.
+
+After deployment, use the Vercel URL as the live app URL; the GitHub Pages URL will remain unavailable unless a separate static site is intentionally configured.
 
 The app is not a live service until an authorized Kryntel team member configures Supabase and the relevant provider credentials. Use only permitted public sources, review all evidence and drafts, and obtain company approval before any real outreach or paid services.

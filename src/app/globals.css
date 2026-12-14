@@ -29,6 +29,7 @@ body {
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .58; }
+button:focus-visible,a:focus-visible { outline: 2px solid #157b67; outline-offset: 3px; }
 a { color: inherit; }
 
 .app-shell { display: flex; min-height: 100vh; }
@@ -264,9 +265,9 @@ a { color: inherit; }
   .metric-bottom span { text-align: left; }
   .discovery-card { padding: 13px 12px 0; }
   .discovery-disclaimer { margin-right: -12px; margin-left: -12px; padding-right: 12px; padding-left: 12px; }
-  .discovery-form { grid-template-columns: 1fr; }
+  .discovery-form { grid-template-columns: minmax(0, 1fr); }
   .search-field { grid-column: auto; }
-  .result-list,.draft-list { grid-template-columns: 1fr; }
+  .result-list,.draft-list { grid-template-columns: minmax(0, 1fr); }
   .result-save-row { align-items: flex-end; }
   .pipeline-heading { align-items: flex-start; flex-direction: column; padding: 13px; }
   .table-actions { width: 100%; justify-content: flex-end; }
@@ -277,18 +278,13 @@ a { color: inherit; }
   .lead-title-line h3 { max-width: 165px; }
   .service-chip { max-width: 130px; }
   .page-footer { gap: 10px; line-height: 1.5; }
-  .criterion { grid-template-columns: 1fr 145px; }
-  .criterion input { grid-column: span 2; }
+  .criterion { grid-template-columns: minmax(0, 1fr); }
+  .criterion input { grid-column: auto; }
   .qualification-modal-footer { align-items: flex-start; flex-direction: column; }
+  .page-heading,.discovery-heading,.draft-actions,.draft-modal-footer,.lead-controls,.result-save-row { flex-wrap: wrap; gap: 8px; }
+  .modal { padding: 20px 14px; }
 }
 
 .modal-backdrop { grid-template-columns: minmax(0, 1fr); }
 .modal,.draft-card,.result-card,.lead-meta { overflow-wrap: anywhere; }
 .lead-main,.lead-meta a { max-width: 100%; }
-@media (max-width: 600px) {
-  .page-heading,.discovery-heading,.draft-actions,.draft-modal-footer,.lead-controls,.result-save-row { flex-wrap: wrap; gap: 8px; }
-  .modal { padding: 20px 14px; }
-  .criterion { grid-template-columns: minmax(0, 1fr); }
-  .criterion input { grid-column: auto; }
-  .result-list,.draft-list,.discovery-form { grid-template-columns: minmax(0, 1fr); }
-}
