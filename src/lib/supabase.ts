@@ -9,6 +9,10 @@ export function getSupabaseClient(): SupabaseClient | null {
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
 
-  client ??= createClient(url, key);
+  try {
+    client ??= createClient(url, key);
+  } catch {
+    return null;
+  }
   return client;
 }

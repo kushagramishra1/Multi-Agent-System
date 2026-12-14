@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Kryntel Growth Desk
 
-## Getting Started
+Evidence-first business development workspace for Kryntel.ai. It searches public web results, lets a person review and save a source-backed prospect, tracks it through a private CRM pipeline, and can prepare an editable outreach draft for human review.
 
-First, run the development server:
+## What this MVP does (and does not do)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- Searches public web pages through the Brave Search API. It does not scrape LinkedIn, bypass access controls, or gather private contact details.
+- Displays the original source URL, title, snippet, and search date for every result. Search results are leads to review, **not verified buying intent**.
+- Requires a person to confirm the company name before saving a result. It does not seed demo companies, pipeline rows, scores, or KPI values.
+- Starts saved records as unscored and `Discovered`. Qualification scores must be based on reviewed evidence; the app does not infer a budget, intent, contact, or requirement.
+- Can generate an editable outreach draft using OpenAI. Drafting is never sending: no email sender or automated external messaging is implemented.
+- Uses only the capabilities listed in the supplied Kryntel project brief: AI/ML, software development, IT consulting/digital transformation, business automation, and outsourcing/partnerships.
+
+## Local setup
+
+Requirements: Node.js 22.14+ (including TypeScript test support) and npm.
+
+```powershell
+if (!(Test-Path -LiteralPath .env.local)) { Copy-Item .env.example .env.local }
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Set credentials in `.env.local`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Required for | Notes |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Sign-in and CRM persistence | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Sign-in and CRM persistence | Supabase publishable/anon key; never put a service-role key here |
+| `BRAVE_SEARCH_API_KEY` | Live public web discovery | Kept server-side; without it discovery returns an explicit configuration error |
+| `OPENAI_API_KEY` | AI outreach drafts | Kept server-side; the saved company name, source title, URL, snippet and service are sent for draft generation |
+| `OPENAI_MODEL` | AI outreach drafts | Optional; defaults to `gpt-4o-mini` |
+| `NEXT_PUBLIC_APP_URL` | Auth redirects / deployment | Use the local URL for development and the production URL on Vercel |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Supabase setup:
 
-## Learn More
+1. On a new project, apply `20261214000000_initial.sql` followed by `20261214000100_workspace_integrity.sql` from `supabase/migrations/`. On an existing project, apply only pending migrations.
+2. Configure Supabase Auth's site URL and redirect allowlist for `http://localhost:3000` and the deployed app URL.
+3. Run `npm run dev` after saving the credentials. Restart an existing server after changing environment variables. Create an account in the app. A database trigger creates a private workspace for each confirmed new user. Invite/team membership administration is not included in this MVP.
+4. Confirm the account and sign in. Workspace tables use row-level security; never disable RLS or add a service-role credential to the browser.
 
-To learn more about Next.js, take a look at the following resources:
+Live discovery, CRM persistence, and AI drafts require an authenticated Supabase workspace. Search and AI provider failures are shown explicitly; no local/demo results are substituted.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Quality checks
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```powershell
+npm run lint
+npm run typecheck
+npm run test
+npm run build
+```
 
-## Deploy on Vercel
+## Deployment
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Deploy to Vercel from the Git repository. Add the environment variables in the Vercel project settings (do not upload `.env.local`), set `NEXT_PUBLIC_APP_URL`, and add the production URL to Supabase Auth redirects. Apply all pending SQL migrations to the production Supabase project before testing. Verify sign-in, tenant isolation, source links, record writes, API error paths, and that outreach remains draft-only in a preview deployment.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The app is not a live service until an authorized Kryntel team member configures Supabase and the relevant provider credentials. Use only permitted public sources, review all evidence and drafts, and obtain company approval before any real outreach or paid services.

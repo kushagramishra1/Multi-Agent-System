@@ -1,30 +1,8 @@
+import { sourceKey } from "@/lib/evidence.mts";
 import { NextResponse } from "next/server";
-
-const serviceOptions = [
-  "AI and machine learning",
-  "Software development",
-  "IT consulting and digital transformation",
-  "Business automation",
-  "Outsourcing and partnerships",
-] as const;
-
-const serviceQueries: Record<(typeof serviceOptions)[number], string> = {
-  "AI and machine learning": '"AI development" OR "AI implementation" OR "RAG" OR chatbot',
-  "Software development": '"software development" OR "SaaS MVP" OR "web application development"',
-  "IT consulting and digital transformation":
-    '"digital transformation" OR "legacy modernisation" OR "cloud application development"',
-  "Business automation": '"workflow automation" OR "process automation" OR "document automation"',
-  "Outsourcing and partnerships": '"software development partner" OR "outsourced development" OR "white-label development"',
-};
-
-const marketTerms: Record<string, string> = {
-  India: "India",
-  "United States": '"United States" OR US',
-  "United Kingdom": '"United Kingdom" OR UK',
-  "United Arab Emirates": '"United Arab Emirates" OR UAE',
-  Canada: "Canada",
-  Australia: "Australia",
-};
+import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
+import { markets, services } from "@/lib/services";
+import { verifyBearerUser } from "@/lib/server-auth";
 
 type BraveResult = {
   title?: string;
@@ -34,6 +12,9 @@ type BraveResult = {
 };
 
 export async function POST(request: Request) {
+  const auth = await verifyBearerUser(request);
+  if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
   const apiKey = process.env.BRAVE_SEARCH_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
@@ -45,35 +26,31 @@ export async function POST(request: Request) {
   let input: { query?: unknown; market?: unknown; service?: unknown };
   try {
     input = await request.json();
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new TypeError();
   } catch {
     return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
   }
 
   const query = typeof input.query === "string" ? input.query.trim() : "";
-  const market = typeof input.market === "string" ? input.market : "Any market";
+  const market = input.market === undefined ? "Any market" : input.market;
   const service = typeof input.service === "string" ? input.service : "";
   if (!query || query.length > 240) {
     return NextResponse.json({ error: "Enter a search topic between 1 and 240 characters." }, { status: 400 });
   }
-  if (market !== "Any market" && !marketTerms[market]) {
+  if (typeof market !== "string" || !markets.includes(market as (typeof markets)[number])) {
     return NextResponse.json({ error: "Choose a supported market." }, { status: 400 });
   }
-  if (!serviceOptions.includes(service as (typeof serviceOptions)[number])) {
+  if (!services.includes(service as (typeof services)[number])) {
     return NextResponse.json({ error: "Choose a Kryntel service from the project brief." }, { status: 400 });
   }
 
-  const searchQuery = [
-    `(${query})`,
-    `(${serviceQueries[service as (typeof serviceOptions)[number]]})`,
-    marketTerms[market] ? `(${marketTerms[market]})` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const search = buildDiscoverySearch(query, market, service);
+  if (!search) return NextResponse.json({ error: "The search criteria are invalid." }, { status: 400 });
 
   const url = new URL("https://api.search.brave.com/res/v1/web/search");
-  url.searchParams.set("q", searchQuery);
+  url.searchParams.set("q", search.query);
   url.searchParams.set("count", "10");
-  url.searchParams.set("country", market === "India" ? "IN" : "US");
+  if (search.countryCode) url.searchParams.set("country", search.countryCode);
 
   try {
     const response = await fetch(url, {
@@ -89,26 +66,25 @@ export async function POST(request: Request) {
     }
 
     const payload: { web?: { results?: BraveResult[] } } = await response.json();
-    const results = (payload.web?.results ?? [])
-      .filter((result) => {
-        if (!result.title || !result.url || !result.description) return false;
-        try {
-          const parsed = new URL(result.url);
-          return parsed.protocol === "https:" || parsed.protocol === "http:";
-        } catch {
-          return false;
-        }
-      })
-      .map((result) => ({
-        title: result.title!,
-        url: result.url!,
-        snippet: result.description!,
-        pageAge: result.page_age ?? null,
-      }));
+    const results = [];
+    const seen = new Set<string>();
+    for (const result of payload.web?.results ?? []) {
+      if (typeof result?.title !== "string" || !result.title.trim() || result.title.length > 500 ||
+          typeof result.description !== "string" || !result.description.trim() || result.description.length > 4000 ||
+          typeof result.url !== "string") continue;
+      const key = sourceKey(result.url);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      results.push({
+        title: result.title,
+        url: result.url,
+        snippet: result.description,
+        pageAge: typeof result.page_age === "string" ? result.page_age : null,
+      });
+    }
 
     return NextResponse.json({ results, discoveredAt: new Date().toISOString() });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown discovery error";
-    return NextResponse.json({ error: `Web discovery failed: ${message}` }, { status: 502 });
+  } catch {
+    return NextResponse.json({ error: "Web discovery failed. Try again shortly." }, { status: 502 });
   }
 }

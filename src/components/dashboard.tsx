@@ -1,0 +1,630 @@
+"use client";
+
+import { sourceKey } from "@/lib/evidence.mts";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import type { User } from "@supabase/supabase-js";
+import { getSupabaseClient } from "@/lib/supabase";
+import { markets, services, type Service } from "@/lib/services";
+
+type LeadStatus =
+  | "discovered"
+  | "under_research"
+  | "qualified"
+  | "awaiting_approval"
+  | "contacted"
+  | "reply_received"
+  | "meeting_scheduled"
+  | "proposal_submitted"
+  | "negotiation"
+  | "won"
+  | "lost";
+
+type Lead = {
+  id: string;
+  workspace_id: string;
+  company_name: string;
+  country: string | null;
+  service: Service;
+  description: string;
+  source_url: string;
+  source_title: string;
+  source_snippet: string;
+  discovered_at: string;
+  status: LeadStatus;
+  lead_score: number | null;
+  score_reasons: ScoreReason[];
+  next_action: string | null;
+};
+
+type ScoreReason = {
+  criterion: string;
+  rating: number;
+  evidence: string;
+};
+
+type DiscoveryResult = {
+  title: string;
+  url: string;
+  snippet: string;
+  pageAge: string | null;
+};
+
+type Draft = {
+  id: string;
+  lead_id: string;
+  subject: string;
+  body: string;
+  status: "draft" | "approved";
+  created_at: string;
+};
+
+const stages: { value: LeadStatus; label: string }[] = [
+  { value: "discovered", label: "Discovered" },
+  { value: "under_research", label: "Under research" },
+  { value: "qualified", label: "Qualified" },
+  { value: "awaiting_approval", label: "Awaiting approval" },
+  { value: "contacted", label: "Contacted" },
+  { value: "reply_received", label: "Reply received" },
+  { value: "meeting_scheduled", label: "Meeting scheduled" },
+  { value: "proposal_submitted", label: "Proposal submitted" },
+  { value: "negotiation", label: "Negotiation" },
+  { value: "won", label: "Won" },
+  { value: "lost", label: "Lost" },
+];
+
+const qualificationCriteria = [
+  { id: "service_fit", label: "Service fit" },
+  { id: "requirement_evidence", label: "Evidence of requirement" },
+  { id: "buying_signals", label: "Buying signals" },
+  { id: "company_suitability", label: "Company suitability" },
+  { id: "decision_maker_access", label: "Decision-maker accessibility" },
+  { id: "delivery_feasibility", label: "Delivery feasibility" },
+  { id: "repeat_business", label: "Repeat-business potential" },
+] as const;
+
+const supabase = getSupabaseClient();
+
+function messageFrom(error: unknown) {
+  return error instanceof Error ? error.message : "Something went wrong. Please try again.";
+}
+
+function hostFromUrl(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function formatDate(value: string) {
+  return new Date(value).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function Icon({
+  name,
+  size = 18,
+}: {
+  name: "grid" | "search" | "users" | "mail" | "plus" | "arrow" | "chevron";
+  size?: number;
+}) {
+  const paths: Record<typeof name, React.ReactNode> = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
+    search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
+    users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
+    mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
+    plus: <><path d="M12 5v14M5 12h14" /></>,
+    arrow: <><path d="M7 17 17 7M7 7h10v10" /></>,
+    chevron: <path d="m9 18 6-6-6-6" />,
+  };
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      {paths[name]}
+    </svg>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  note,
+  accent,
+}: {
+  label: string;
+  value: string;
+  note: string;
+  accent: string;
+}) {
+  return (
+    <article className="metric-card">
+      <div className={`metric-icon ${accent}`}><Icon name="grid" size={17} /></div>
+      <p className="metric-label">{label}</p>
+      <div className="metric-bottom"><strong>{value}</strong><span>{note}</span></div>
+    </article>
+  );
+}
+
+export function Dashboard() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(Boolean(supabase));
+  useEffect(() => {
+    if (!supabase) return;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      setAuthLoading(false);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  // Isolate search results, open editors and pending state updates by account.
+  return <Workspace key={user?.id ?? "guest"} user={user} authLoading={authLoading} />;
+}
+
+function Workspace({ user, authLoading }: { user: User | null; authLoading: boolean }) {
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"sign_in" | "sign_up">("sign_in");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [dataError, setDataError] = useState("");
+  const [view, setView] = useState<"overview" | "leads" | "outreach">("overview");
+  const [query, setQuery] = useState("");
+  const [market, setMarket] = useState<(typeof markets)[number]>("India");
+  const [service, setService] = useState<Service>(services[0]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [searchResults, setSearchResults] = useState<DiscoveryResult[]>([]);
+  const [search, setSearch] = useState<{ query: string; market: string; service: Service; date: string } | null>(null);
+  const [savingUrl, setSavingUrl] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | LeadStatus>("all");
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+  const [draftSubject, setDraftSubject] = useState("");
+  const [draftBody, setDraftBody] = useState("");
+  const [generatingDraft, setGeneratingDraft] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftSaved, setDraftSaved] = useState(false);
+  const [qualifyingLead, setQualifyingLead] = useState<Lead | null>(null);
+  const [qualificationRatings, setQualificationRatings] = useState<Record<string, number>>({});
+  const [qualificationEvidence, setQualificationEvidence] = useState<Record<string, string>>({});
+  const [qualificationAction, setQualificationAction] = useState("");
+  const [qualificationError, setQualificationError] = useState("");
+  const [savingQualification, setSavingQualification] = useState(false);
+
+  useEffect(() => {
+    if (!supabase || !user) return;
+
+    let active = true;
+    async function loadWorkspace() {
+      setDataLoading(true);
+      setDataError("");
+      const membership = await supabase!
+        .from("workspace_members")
+        .select("workspace_id")
+        .eq("user_id", user!.id)
+        .order("created_at")
+        .limit(1)
+        .maybeSingle();
+      if (!active) return;
+      if (membership.error) {
+        setDataError(`Could not load workspace membership: ${membership.error.message}`);
+        setDataLoading(false);
+        return;
+      }
+      if (!membership.data) {
+        setDataError("No workspace is linked to this account. Ask an administrator to configure workspace membership.");
+        setDataLoading(false);
+        return;
+      }
+
+      const id = membership.data.workspace_id as string;
+      setWorkspaceId(id);
+      const [leadResponse, draftResponse] = await Promise.all([
+        supabase!.from("leads").select("*").eq("workspace_id", id).order("created_at", { ascending: false }),
+        supabase!.from("outreach_drafts").select("*").eq("workspace_id", id).order("created_at", { ascending: false }),
+      ]);
+      if (!active) return;
+      if (leadResponse.error) setDataError(`Could not load CRM records: ${leadResponse.error.message}`);
+      else setLeads((leadResponse.data ?? []) as Lead[]);
+      if (draftResponse.error) setDataError(`Could not load message drafts: ${draftResponse.error.message}`);
+      else setDrafts((draftResponse.data ?? []) as Draft[]);
+      setDataLoading(false);
+    }
+
+    void loadWorkspace();
+    return () => { active = false; };
+  }, [user]);
+
+  const qualifiedCount = leads.filter((lead) =>
+    ["qualified", "awaiting_approval", "contacted", "reply_received", "meeting_scheduled", "proposal_submitted", "negotiation", "won"].includes(lead.status),
+  ).length;
+  const highPriorityCount = leads.filter((lead) => lead.lead_score !== null && lead.lead_score >= 80).length;
+  const wonCount = leads.filter((lead) => lead.status === "won").length;
+  const meetingCount = leads.filter((lead) => lead.status === "meeting_scheduled").length;
+  const filteredLeads = statusFilter === "all" ? leads : leads.filter((lead) => lead.status === statusFilter);
+  const sourceUrls = useMemo(() => new Set(leads.map((lead) => sourceKey(lead.source_url))), [leads]);
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+    setAuthBusy(true);
+    setAuthMessage("");
+    const result = authMode === "sign_in"
+      ? await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword })
+      : await supabase.auth.signUp({
+          email: authEmail,
+          password: authPassword,
+          options: {
+            data: { workspace_name: workspaceName.trim() || `${authEmail.split("@")[0]}'s workspace` },
+            emailRedirectTo: process.env.NEXT_PUBLIC_APP_URL || window.location.origin,
+          },
+        });
+    setAuthBusy(false);
+    if (result.error) {
+      setAuthMessage(result.error.message);
+    } else if (authMode === "sign_up" && !result.data.session) {
+      setAuthMessage("Check your inbox to confirm your email, then sign in. Your workspace is created after confirmation.");
+    } else {
+      setAuthOpen(false);
+      setAuthPassword("");
+    }
+  }
+
+  async function signOut() {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) setDataError(`Could not sign out: ${error.message}`);
+  }
+
+  async function discover(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !user) {
+      setAuthOpen(true);
+      setAuthMessage("Sign in to search the public web with your workspace.");
+      return;
+    }
+    setSearching(true);
+    setSearchError("");
+    setSearchResults([]);
+    setSearch(null);
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session) throw new Error(sessionError?.message ?? "Sign in again before searching.");
+      const response = await fetch("/api/discover", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ query, market, service }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || `Discovery failed (${response.status}).`);
+      setSearchResults(payload.results as DiscoveryResult[]);
+      setSearch({ query, market, service, date: payload.discoveredAt });
+    } catch (error) {
+      setSearchError(messageFrom(error));
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function saveLead(result: DiscoveryResult, companyName: string) {
+    if (!supabase || !user || !workspaceId) {
+      setAuthOpen(true);
+      setAuthMessage("Sign in to save source-backed prospects to your workspace.");
+      return;
+    }
+    if (!search) return;
+    if (!companyName.trim()) {
+      setSearchError("Enter the company name after reviewing the source before saving it.");
+      return;
+    }
+    setSavingUrl(result.url);
+    setSearchError("");
+    const { data, error } = await supabase
+      .from("leads")
+      .insert({
+        workspace_id: workspaceId,
+        company_name: companyName.trim(),
+        country: search.market === "Any market" ? null : search.market,
+        service: search.service,
+        description: search.query.trim(),
+        source_url: result.url,
+        source_title: result.title,
+        source_snippet: result.snippet,
+        discovered_at: search.date,
+      })
+      .select("*")
+      .single();
+    if (error) {
+      setSearchError(error.code === "23505" ? "This source is already saved in the workspace." : `Could not save this lead: ${error.message}`);
+    } else {
+      setLeads((current) => [data as Lead, ...current]);
+    }
+    setSavingUrl("");
+  }
+
+  async function updateStatus(lead: Lead, status: LeadStatus) {
+    if (!supabase) return;
+    const { error } = await supabase
+      .from("leads")
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq("id", lead.id)
+      .eq("workspace_id", lead.workspace_id)
+      .select("id").single();
+    if (error) setDataError(`Could not update pipeline status: ${error.message}`);
+    else setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, status } : item));
+  }
+
+  function openQualification(lead: Lead) {
+    const reasons = lead.score_reasons ?? [];
+    setQualificationRatings(Object.fromEntries(reasons.map((item) => [item.criterion, item.rating])));
+    setQualificationEvidence(Object.fromEntries(reasons.map((item) => [item.criterion, item.evidence])));
+    setQualificationAction(lead.next_action ?? "");
+    setQualificationError("");
+    setQualifyingLead(lead);
+  }
+
+  const qualificationScore = Math.round(
+    qualificationCriteria.reduce((total, item) => total + (qualificationRatings[item.id] ?? 0), 0) /
+      (qualificationCriteria.length * 4) * 100,
+  );
+
+  async function saveQualification(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !qualifyingLead || !workspaceId) return;
+    const reasons = qualificationCriteria.map((item) => ({
+      criterion: item.id,
+      rating: qualificationRatings[item.id] ?? 0,
+      evidence: (qualificationEvidence[item.id] ?? "").trim(),
+    }));
+    const missingEvidence = reasons.find((item) => item.rating > 0 && !item.evidence);
+    if (missingEvidence) {
+      setQualificationError("Add the source evidence supporting every rating above zero.");
+      return;
+    }
+    if (!qualificationAction.trim()) {
+      setQualificationError("Add a practical next action based on the reviewed evidence.");
+      return;
+    }
+    setSavingQualification(true);
+    setQualificationError("");
+    const { error } = await supabase
+      .from("leads")
+      .update({
+        lead_score: qualificationScore,
+        score_reasons: reasons,
+        next_action: qualificationAction.trim(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", qualifyingLead.id)
+      .eq("workspace_id", qualifyingLead.workspace_id)
+      .select("id").single();
+    setSavingQualification(false);
+    if (error) {
+      setQualificationError(`Could not save qualification: ${error.message}`);
+      return;
+    }
+    setLeads((current) => current.map((lead) =>
+      lead.id === qualifyingLead.id
+        ? { ...lead, lead_score: qualificationScore, score_reasons: reasons, next_action: qualificationAction.trim() }
+        : lead,
+    ));
+    setQualifyingLead(null);
+  }
+
+  async function generateDraft() {
+    if (!supabase || !selectedLead) return;
+    setGeneratingDraft(true);
+    setDraftError("");
+    setDraftSaved(false);
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !session) {
+      setGeneratingDraft(false);
+      setDraftError(sessionError?.message ?? "Sign in again before generating a draft.");
+      return;
+    }
+    try {
+      const response = await fetch("/api/outreach", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ leadId: selectedLead.id }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || `Draft generation failed (${response.status}).`);
+      setDraftSubject(payload.subject as string);
+      setDraftBody(payload.body as string);
+    } catch (error) {
+      setDraftError(messageFrom(error));
+    } finally {
+      setGeneratingDraft(false);
+    }
+  }
+
+  async function saveDraft() {
+    if (!supabase || !selectedLead || !workspaceId || !draftSubject.trim() || !draftBody.trim()) return;
+    setDraftError("");
+    setSavingDraft(true);
+    const { data, error } = await supabase
+      .from("outreach_drafts")
+      .insert({
+        workspace_id: workspaceId,
+        lead_id: selectedLead.id,
+        subject: draftSubject.trim(),
+        body: draftBody.trim(),
+      })
+      .select("*")
+      .single();
+    setSavingDraft(false);
+    if (error) {
+      setDraftError(`Could not save this draft: ${error.message}`);
+      return;
+    }
+    setDrafts((current) => [data as Draft, ...current]);
+    setDraftSaved(true);
+    setSelectedLead(null);
+  }
+
+  const currentTitle = view === "overview" ? "Good morning" : view === "leads" ? "Lead pipeline" : "Outreach drafts";
+
+  return (
+    <div className="app-shell" id="overview">
+      <aside className="sidebar">
+        <a className="brand" href="#overview" onClick={() => setView("overview")} aria-label="Kryntel home">
+          <span className="brand-mark">K</span>
+          <span>KRYNTEL<span className="brand-dot">.</span><small>GROWTH DESK</small></span>
+        </a>
+        <div className="workspace-switch"><span className="workspace-avatar">K</span><span><b>{user ? "Your workspace" : "Workspace preview"}</b><small>{user?.email ?? "Sign in to save records"}</small></span><Icon name="chevron" size={16} /></div>
+        <p className="nav-caption">WORKSPACE</p>
+        <nav className="side-nav" aria-label="Main navigation">
+          <button className={view === "overview" ? "nav-item active" : "nav-item"} onClick={() => setView("overview")}><Icon name="grid" /> Overview</button>
+          <button className={view === "leads" ? "nav-item active" : "nav-item"} onClick={() => setView("leads")}><Icon name="users" /> Lead pipeline<span className="nav-count">{user ? leads.length : "—"}</span></button>
+          <button className={view === "outreach" ? "nav-item active" : "nav-item"} onClick={() => setView("outreach")}><Icon name="mail" /> Outreach drafts<span className="nav-count">{user ? drafts.length : "—"}</span></button>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="source-note"><span className="status-dot" /> Evidence first <p>Every saved lead keeps its public source and discovery date.</p></div>
+          {user ? <button className="signout-button" onClick={signOut}>Sign out</button> : <button className="signout-button" onClick={() => setAuthOpen(true)}>Sign in</button>}
+        </div>
+      </aside>
+
+      <main className="main-content">
+        <header className="topbar">
+          <div className="breadcrumbs">Kryntel <span>/</span> {view === "overview" ? "Workspace" : view === "leads" ? "Pipeline" : "Outreach"}</div>
+          <div className="topbar-right">
+            <span className="live-indicator"><i /> Human-reviewed workflow</span>
+            {user ? <button className="user-chip" aria-label="Sign out" onClick={signOut}><span className="user-avatar">{user.email?.slice(0, 1).toUpperCase() ?? "U"}</span>{user.email}</button> : authLoading ? <span className="live-indicator">Checking session…</span> : <button className="button button-outline button-small" onClick={() => setAuthOpen(true)}>Sign in</button>}
+          </div>
+        </header>
+
+        <div className="page-wrap">
+          <section className="page-heading">
+            <div><p className="eyebrow">{view === "overview" ? "BUSINESS DEVELOPMENT" : "YOUR WORKSPACE"}</p><h1>{currentTitle}<span className="heading-period">.</span></h1><p className="page-subtitle">{view === "overview" ? "Find real signals, keep the evidence close, and build conversations worth having." : view === "leads" ? "Review evidence and move genuine prospects through your pipeline." : "Personalised drafts for a person to review. Nothing is sent from this workspace."}</p></div>
+            <div className="heading-actions">{!user && <button className="button button-primary" onClick={() => setAuthOpen(true)}>Connect workspace <Icon name="arrow" size={15} /></button>}</div>
+          </section>
+
+          {!supabase && <div className="notice notice-warn"><strong>Workspace credentials are not configured.</strong> Sign-in, discovery, CRM persistence, and drafts are unavailable until Supabase URL and publishable key are set. Add Brave and OpenAI keys to enable their respective providers.</div>}
+          {draftSaved && <div className="notice notice-success" role="status">Draft saved. It has not been sent.</div>}
+          {dataError && <div className="notice notice-error" role="alert">{dataError}</div>}
+
+          {view === "overview" && (
+            <section className="metrics-grid" aria-label="Workspace metrics">
+              <MetricCard label="Saved prospects" value={user && !dataLoading ? String(leads.length) : "—"} note={user ? "Source-backed records" : "Sign in to view"} accent="mint" />
+              <MetricCard label="Qualified" value={user && !dataLoading ? String(qualifiedCount) : "—"} note="Moved by your team" accent="lavender" />
+              <MetricCard label="High priority" value={user && !dataLoading ? String(highPriorityCount) : "—"} note="Evidence-based score ≥ 80" accent="peach" />
+              <MetricCard label="Meetings / won" value={user && !dataLoading ? `${meetingCount} / ${wonCount}` : "—"} note="Recorded outcomes" accent="blue" />
+            </section>
+          )}
+
+          {(view === "overview" || view === "leads") && (
+            <section className="discovery-card">
+              <div className="section-heading discovery-heading">
+                <div><div className="section-icon"><Icon name="search" /></div><div><h2>Discover opportunities</h2><p>Search public web pages for a real, reviewable signal.</p></div></div>
+                <span className="provider-badge"><i /> Live web search</span>
+              </div>
+              <form className="discovery-form" onSubmit={discover}>
+                <label className="field search-field"><span>What are you looking for?</span><div className="input-with-icon"><Icon name="search" size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. startup hiring for an AI implementation partner" maxLength={240} required /></div></label>
+                <label className="field"><span>Market</span><select value={market} onChange={(event) => setMarket(event.target.value as (typeof markets)[number])}>{markets.map((item) => <option key={item}>{item}</option>)}</select></label>
+                <label className="field"><span>Kryntel service</span><select value={service} onChange={(event) => setService(event.target.value as Service)}>{services.map((item) => <option key={item}>{item}</option>)}</select></label>
+                <button className="button button-primary search-button" disabled={searching || !query.trim()}>{searching ? <><span className="spinner" /> Searching</> : <>Search the web <Icon name="arrow" size={15} /></>}</button>
+              </form>
+              <div className="discovery-disclaimer"><span>i</span><p>Results are public pages—not verified buying intent. Review each source before saving or qualifying a prospect. This does not scrape LinkedIn or collect private contact details.</p></div>
+              {searchError && <div className="inline-error" role="alert">{searchError}</div>}
+              {searching && <div className="search-loading"><span className="spinner" /> Searching the public web for source pages…</div>}
+              {!searching && search && (
+                <div className="results-block">
+                  <div className="results-header"><div><h3>Search results</h3><span>{searchResults.length} public source{searchResults.length === 1 ? "" : "s"} · searched {formatDate(search.date)}</span></div><span className="results-caveat">Not yet qualified</span></div>
+                  {searchResults.length === 0 ? <div className="empty-inline">No results were returned for this search. Try another query or market.</div> : <div className="result-list">{searchResults.map((result) => <SearchResultCard key={result.url} result={result} duplicate={sourceUrls.has(sourceKey(result.url))} saving={savingUrl === result.url} onSave={saveLead} />)}</div>}
+                </div>
+              )}
+            </section>
+          )}
+
+          {(view === "overview" || view === "leads") && (
+            <section className="panel pipeline-panel">
+              <div className="section-heading pipeline-heading">
+                <div><div className="section-icon section-icon-blue"><Icon name="users" /></div><div><h2>{view === "overview" ? "Your pipeline" : "Lead pipeline"}</h2><p>Only saved records from your workspace are shown.</p></div></div>
+                <div className="table-actions"><label className="filter-label" htmlFor="status-filter">Status</label><select id="status-filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | LeadStatus)}><option value="all">All statuses</option>{stages.map((stage) => <option value={stage.value} key={stage.value}>{stage.label}</option>)}</select></div>
+              </div>
+              {!user ? <EmptyState title="Your CRM starts with real evidence" text="Sign in to save reviewed search results. The pipeline is empty until you add source-backed prospects." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading workspace records…</div> : filteredLeads.length === 0 ? <EmptyState title={leads.length ? "No prospects match this status" : "No prospects saved yet"} text={leads.length ? "Choose another status filter to see records." : "Run a public web search above, review the source, then save an opportunity to start your pipeline."} /> : <div className="lead-list">{filteredLeads.slice(0, view === "overview" ? 5 : undefined).map((lead) => <LeadRow key={lead.id} lead={lead} onStatus={updateStatus} onDraft={() => { setSelectedLead(lead); setDraftSubject(""); setDraftBody(""); setDraftError(""); setDraftSaved(false); }} onQualify={() => openQualification(lead)} />)}</div>}
+              {view === "overview" && user && filteredLeads.length > 5 && <button className="view-all" onClick={() => setView("leads")}>View all {filteredLeads.length} records <Icon name="arrow" size={14} /></button>}
+            </section>
+          )}
+
+          {view === "outreach" && (
+            <section className="panel pipeline-panel">
+              <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Outreach drafts</h2><p>All drafts require human review. External sending is not enabled.</p></div></div></div>
+              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : drafts.length === 0 ? <EmptyState title="No drafts yet" text="Open a saved prospect and use “Draft message” to create a source-grounded email for review." action={() => setView("leads")} actionLabel="Open pipeline" /> : <div className="draft-list">{drafts.map((draft) => {
+                const linkedLead = leads.find((lead) => lead.id === draft.lead_id);
+                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">DRAFT · NOT SENT</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p><p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead?.source_url} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a></article>;
+              })}</div>}
+            </section>
+          )}
+
+          <footer className="page-footer"><span>KRYNTEL<span className="brand-dot">.</span> GROWTH DESK</span><span>Evidence before outreach · Human approval required</span></footer>
+        </div>
+      </main>
+
+      {authOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-close" onClick={() => setAuthOpen(false)} aria-label="Close">×</button><div className="modal-mark">K</div><p className="eyebrow">KRYNTEL WORKSPACE</p><h2 id="auth-title">{authMode === "sign_in" ? "Welcome back" : "Create your workspace"}</h2><p className="modal-subtitle">Your records are tenant-isolated in Supabase.</p><form onSubmit={submitAuth} className="auth-form">{authMode === "sign_up" && <label className="field"><span>Workspace name</span><input value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} placeholder="Kryntel business development" maxLength={100} /></label>}<label className="field"><span>Work email</span><input type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required /></label><label className="field"><span>Password</span><input type="password" autoComplete={authMode === "sign_in" ? "current-password" : "new-password"} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} minLength={8} required /></label><button className="button button-primary auth-submit" disabled={authBusy || !supabase}>{authBusy ? "Please wait…" : authMode === "sign_in" ? "Sign in" : "Create account"}</button></form>{authMessage && <p className="auth-message" role="status">{authMessage}</p>}<button className="auth-toggle" onClick={() => { setAuthMode(authMode === "sign_in" ? "sign_up" : "sign_in"); setAuthMessage(""); }}>{authMode === "sign_in" ? "New here? Create an account" : "Already have an account? Sign in"}</button><p className="privacy-note">Account confirmation and redirect URLs are managed in your Supabase Auth settings.</p></section></div>}
+
+      {selectedLead && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { if (!generatingDraft && !savingDraft) setSelectedLead(null); } }}><section className="modal draft-modal" role="dialog" aria-modal="true" aria-labelledby="draft-title"><button className="modal-close" disabled={generatingDraft || savingDraft} onClick={() => setSelectedLead(null)} aria-label="Close">×</button><p className="eyebrow">HUMAN-REVIEWED OUTREACH</p><h2 id="draft-title">Draft a first conversation</h2><p className="modal-subtitle">For {selectedLead.company_name} · based on this <a href={selectedLead.source_url} target="_blank" rel="noreferrer">public source</a>.</p><div className="draft-evidence"><b>Source evidence</b><p>{selectedLead.source_snippet}</p></div><div className="draft-actions"><button className="button button-outline" onClick={generateDraft} disabled={generatingDraft || savingDraft}>{generatingDraft ? <><span className="spinner" /> Generating</> : "Generate with AI"}</button><span>Source evidence is sent to your configured OpenAI API.</span></div>{draftError && <div className="inline-error" role="alert">{draftError}</div>}<label className="field draft-edit-field"><span>Subject</span><input disabled={generatingDraft || savingDraft} value={draftSubject} onChange={(event) => setDraftSubject(event.target.value)} placeholder="Generate a draft or write your own" maxLength={250} /></label><label className="field draft-edit-field"><span>Message</span><textarea rows={7} disabled={generatingDraft || savingDraft} value={draftBody} onChange={(event) => setDraftBody(event.target.value)} placeholder="Write or edit a personalised introduction grounded in the source evidence." maxLength={5000} /></label><div className="draft-modal-footer"><span>Draft only · no sending integration</span><button className="button button-primary" onClick={saveDraft} disabled={generatingDraft || savingDraft || !draftSubject.trim() || !draftBody.trim() || !workspaceId}>Save draft</button></div></section></div>}
+
+      {qualifyingLead && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setQualifyingLead(null); }}><section className="modal qualification-modal" role="dialog" aria-modal="true" aria-labelledby="qualification-title"><button className="modal-close" onClick={() => setQualifyingLead(null)} aria-label="Close">×</button><p className="eyebrow">EVIDENCE-BASED QUALIFICATION</p><h2 id="qualification-title">Score {qualifyingLead.company_name}</h2><p className="modal-subtitle">Rate each criterion from 0 (no evidence) to 4 (explicit in source). Every positive rating needs a source note. <a href={qualifyingLead.source_url} target="_blank" rel="noreferrer">Review the source ↗</a></p><div className="qualification-score"><span>Current rubric score</span><strong>{qualificationScore}<small> / 100</small></strong></div><form onSubmit={saveQualification}><div className="criteria-list">{qualificationCriteria.map((item) => <div className="criterion" key={item.id}><label htmlFor={`rating-${item.id}`}>{item.label}</label><select id={`rating-${item.id}`} value={qualificationRatings[item.id] ?? 0} onChange={(event) => setQualificationRatings((current) => ({ ...current, [item.id]: Number(event.target.value) }))}><option value={0}>0 · No evidence</option><option value={1}>1 · Weak signal</option><option value={2}>2 · Partial evidence</option><option value={3}>3 · Strong evidence</option><option value={4}>4 · Explicit requirement</option></select>{(qualificationRatings[item.id] ?? 0) > 0 && <input aria-label={`${item.label} source evidence`} value={qualificationEvidence[item.id] ?? ""} onChange={(event) => setQualificationEvidence((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Evidence note from the linked source" maxLength={500} required />}</div>)}</div><label className="field qualification-next"><span>Recommended next action</span><input value={qualificationAction} onChange={(event) => setQualificationAction(event.target.value)} placeholder="e.g. Review project details and identify the appropriate contact" maxLength={500} required /></label>{qualificationError && <div className="inline-error" role="alert">{qualificationError}</div>}<div className="qualification-modal-footer"><p>Equal-weight rubric · score is calculated from your ratings, not AI-generated.</p><button className="button button-primary" disabled={savingQualification}>{savingQualification ? "Saving…" : "Save qualification"}</button></div></form></section></div>}
+    </div>
+  );
+}
+
+function SearchResultCard({
+  result,
+  duplicate,
+  saving,
+  onSave,
+}: {
+  result: DiscoveryResult;
+  duplicate: boolean;
+  saving: boolean;
+  onSave: (result: DiscoveryResult, companyName: string) => void;
+}) {
+  const [companyName, setCompanyName] = useState("");
+  return <article className="result-card"><div className="result-source"><div className="source-favicon">{hostFromUrl(result.url).slice(0, 1).toUpperCase()}</div><div><span>{hostFromUrl(result.url)}</span><span>{result.pageAge ? ` · indexed ${result.pageAge}` : ""}</span></div></div><a className="result-title" href={result.url} target="_blank" rel="noreferrer">{result.title}<Icon name="arrow" size={13} /></a><p className="result-snippet">{result.snippet}</p><div className="result-save-row"><label className="field result-company-field"><span>Company (confirm from source)</span><input value={companyName} onChange={(event) => setCompanyName(event.target.value)} placeholder="Enter verified company name" maxLength={160} /></label>{duplicate ? <span className="already-saved">Already saved</span> : <button className="button button-outline save-button" onClick={() => onSave(result, companyName)} disabled={saving || !companyName.trim()}><Icon name="plus" size={15} />{saving ? "Saving…" : "Save prospect"}</button>}</div></article>;
+}
+
+function LeadRow({
+  lead,
+  onStatus,
+  onDraft,
+  onQualify,
+}: {
+  lead: Lead;
+  onStatus: (lead: Lead, status: LeadStatus) => void;
+  onDraft: () => void;
+  onQualify: () => void;
+}) {
+  return <article className="lead-row"><div className="lead-main"><span className="lead-avatar">{lead.company_name.slice(0, 1).toUpperCase()}</span><div className="lead-content"><div className="lead-title-line"><h3>{lead.company_name}</h3><span className="service-chip">{lead.service}</span></div><p>{lead.description}</p><div className="lead-meta"><a href={lead.source_url} target="_blank" rel="noreferrer">{lead.source_title} <Icon name="arrow" size={12} /></a><span>{hostFromUrl(lead.source_url)}</span><span>Found {formatDate(lead.discovered_at)}</span>{lead.country && <span>{lead.country}</span>}</div></div></div><div className="lead-controls"><div className="score-pill">{lead.lead_score === null ? <><span>—</span><small>unscored</small></> : <><b>{lead.lead_score}</b><small>/ 100</small></>}</div><select aria-label={`Pipeline status for ${lead.company_name}`} className={`status-select status-${lead.status}`} value={lead.status} onChange={(event) => onStatus(lead, event.target.value as LeadStatus)}>{stages.map((stage) => <option value={stage.value} key={stage.value}>{stage.label}</option>)}</select><button className="draft-row-button" onClick={onQualify} title="Review qualification criteria" aria-label={`Qualify ${lead.company_name}`}><span className="score-edit-label">Score</span></button><button className="draft-row-button" onClick={onDraft} title="Create an outreach draft" aria-label={`Create a draft for ${lead.company_name}`}><Icon name="mail" size={15} /></button></div></article>;
+}
+
+function EmptyState({
+  title,
+  text,
+  action,
+  actionLabel = "Sign in to continue",
+}: {
+  title: string;
+  text: string;
+  action?: () => void;
+  actionLabel?: string;
+}) {
+  return <div className="empty-state"><div className="empty-icon"><Icon name="search" size={20} /></div><h3>{title}</h3><p>{text}</p>{action && <button className="button button-outline" onClick={action}>{actionLabel} <Icon name="arrow" size={14} /></button>}</div>;
+}
