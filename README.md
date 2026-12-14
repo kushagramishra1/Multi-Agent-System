@@ -11,6 +11,14 @@ Evidence-first business development workspace for Kryntel.ai. It searches public
 - Can generate an editable outreach draft using OpenAI. Drafting is never sending: no email sender or automated external messaging is implemented.
 - Uses only the capabilities listed in the supplied Kryntel project brief: AI/ML, software development, IT consulting/digital transformation, business automation, and outsourcing/partnerships.
 
+## Review workflow
+
+1. Search by market and service. Include the industry or company type in the query. Open the public source before saving. The market filter does not establish a company address.
+2. In the pipeline choose **Score**. Save a company summary grounded in the linked source, separate tentative opportunities, and add a next action. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80. Stage changes are manual.
+3. Use the envelope on the lead to write or generate a draft. Check the source and claims. Save the draft, then open **Outreach drafts**. Editing a copy creates a separate unapproved version. Only a workspace owner can approve a saved version. The database records the reviewer and time. Approval never sends anything.
+
+See [milestone review](MILESTONE.md) for scope, costs, verification and remaining acceptance work.
+
 ## Local setup
 
 Requirements: Node.js 22.14+ (including TypeScript test support) and npm.
@@ -33,7 +41,7 @@ Set credentials in `.env.local`:
 
 Supabase setup:
 
-1. On a new project, apply `20261214000000_initial.sql` followed by `20261214000100_workspace_integrity.sql` from `supabase/migrations/`. On an existing project, apply only pending migrations.
+1. On a new project, apply all three files in `supabase/migrations/` in filename order, ending with `20261214000200_research_review.sql`. On an existing project, apply only pending migrations.
 2. Configure Supabase Auth's site URL and redirect allowlist for `http://localhost:3000` and the deployed app URL.
 3. Run `npm run dev` after saving the credentials. Restart an existing server after changing environment variables. Create an account in the app. A database trigger creates a private workspace for each confirmed new user. Invite/team membership administration is not included in this MVP.
 4. Confirm the account and sign in. Workspace tables use row-level security; never disable RLS or add a service-role credential to the browser.
@@ -57,7 +65,7 @@ npm run build
 
 ### Deploy on Vercel
 
-Yes—Vercel is the recommended option for this Next.js app because it runs the app and its server routes. To deploy:
+Vercel runs the app and both server routes.
 
 1. Import `kushagramishra1/Multi-Agent-System` into Vercel and keep the detected Next.js framework and repository-root settings.
 2. Add the environment variables listed above in the Vercel project settings. Do not upload `.env.local`. Set `NEXT_PUBLIC_APP_URL` to the final Vercel production URL.
@@ -66,4 +74,4 @@ Yes—Vercel is the recommended option for this Next.js app because it runs the 
 
 After deployment, use the Vercel URL as the live app URL; the GitHub Pages URL will remain unavailable unless a separate static site is intentionally configured.
 
-The app is not a live service until an authorized Kryntel team member configures Supabase and the relevant provider credentials. Use only permitted public sources, review all evidence and drafts, and obtain company approval before any real outreach or paid services.
+Use only permitted public sources, review all evidence and drafts, and obtain company approval before any real outreach or paid services.

@@ -9,6 +9,7 @@ do $$
 declare
   workspace uuid;
   prospect uuid;
+  draft uuid;
   reasons jsonb;
 begin
   select workspace_id into strict workspace from public.workspace_members;
@@ -40,13 +41,14 @@ begin
   exception when check_violation then null;
   end;
   insert into public.outreach_drafts(workspace_id,lead_id,subject,body)
-    values(workspace,prospect,'Test','Review only');
+    values(workspace,prospect,'Test','Review only') returning id into draft;
   begin
     update public.outreach_drafts set status='approved' where lead_id=prospect;
     raise exception 'Approval accepted';
   exception when insufficient_privilege then null;
   end;
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+  if public.approve_draft(draft) then raise exception 'Foreign approval'; end if;
   if exists(select from public.leads where id=prospect)
     or exists(select from public.outreach_drafts where lead_id=prospect)
     or exists(select from public.workspaces where id=workspace) then
@@ -60,6 +62,13 @@ begin
     raise exception 'Cross-workspace draft';
   exception when insufficient_privilege then null;
   end;
+  perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+  if not public.approve_draft(draft) then raise exception 'Owner approval failed'; end if;
+  if public.approve_draft(draft) then raise exception 'Repeated approval'; end if;
+  if not exists(select from public.outreach_drafts where id=draft and status='approved'
+                and approved_by=auth.uid() and approved_at is not null) then
+    raise exception 'Missing approval record';
+  end if;
 end;
 $$;
 rollback;
