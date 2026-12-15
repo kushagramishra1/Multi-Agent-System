@@ -24,6 +24,7 @@ type Lead = {
   id: string;
   workspace_id: string;
   company_name: string;
+  description: string;
   country: string | null;
   service: Service;
   research_facts: string | null;
@@ -177,6 +178,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [leads, setLeads] = useState<Lead[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const userId = user?.id;
+  const [usageRefresh, setUsageRefresh] = useState(0);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [dataLoading, setDataLoading] = useState(false);
@@ -190,6 +192,8 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [searchResults, setSearchResults] = useState<DiscoveryResult[]>([]);
   const [search, setSearch] = useState<{ query: string; market: string; service: Service; date: string } | null>(null);
   const [savingUrl, setSavingUrl] = useState("");
+  const [pipelineQuery, setPipelineQuery] = useState("");
+  const [priorityOnly, setPriorityOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"all" | LeadStatus>("all");
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [draftSubject, setDraftSubject] = useState("");
@@ -258,7 +262,13 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const highPriorityCount = leads.filter((lead) => lead.lead_score !== null && lead.lead_score >= 80).length;
   const wonCount = leads.filter((lead) => lead.status === "won").length;
   const meetingCount = leads.filter((lead) => lead.status === "meeting_scheduled").length;
-  const filteredLeads = statusFilter === "all" ? leads : leads.filter((lead) => lead.status === statusFilter);
+  const term = pipelineQuery.trim().toLowerCase();
+  const filteredLeads = leads.filter(lead =>
+    (statusFilter === "all" || lead.status === statusFilter) &&
+    (!priorityOnly || (lead.lead_score ?? 0) >= 80) &&
+    (!term || [lead.company_name, lead.country, lead.description, lead.service, lead.source_url,
+      lead.source_title, lead.source_snippet, lead.research_facts].some(field => field?.toLowerCase().includes(term)))
+  );
   const sourceUrls = useMemo(() => new Set(leads.map((lead) => sourceKey(lead.source_url))), [leads]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
@@ -317,6 +327,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
         },
         body: JSON.stringify({ query, market, service }),
       });
+      setUsageRefresh(value => value + 1);
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || `Discovery failed (${response.status}).`);
       setSearchResults(payload.results as DiscoveryResult[]);
@@ -408,6 +419,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
         body: JSON.stringify({ task: "review", leadId: qualifyingLead.id }),
       });
+      setUsageRefresh(value => value + 1);
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Analysis unavailable.");
       setSuggestion(payload);
@@ -481,6 +493,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
         },
         body: JSON.stringify({ leadId: selectedLead.id }),
       });
+      setUsageRefresh(value => value + 1);
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || `Draft generation failed (${response.status}).`);
       setDraftSubject(payload.subject as string);
@@ -583,6 +596,9 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
+          {workspaceId && userId && view === "overview" &&
+            <UsageSummary userId={userId} refresh={usageRefresh} providers={providers} />}
+
           {(view === "overview" || view === "leads") && (
             <section className="discovery-card">
               <div className="section-heading discovery-heading">
@@ -616,7 +632,14 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                 <div><div className="section-icon section-icon-blue"><Icon name="users" /></div><div><h2>{view === "overview" ? "Your pipeline" : "Lead pipeline"}</h2><p>Only saved records from your workspace are shown.</p></div></div>
                 <div className="table-actions"><label className="filter-label" htmlFor="status-filter">Status</label><select id="status-filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | LeadStatus)}><option value="all">All statuses</option>{stages.map((stage) => <option value={stage.value} key={stage.value}>{stage.label}</option>)}</select></div>
               </div>
-              {!user ? <EmptyState title="Your CRM starts with real evidence" text="Sign in to save reviewed search results. The pipeline is empty until you add source-backed prospects." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading workspace records…</div> : loadError ? <div className="empty-inline">Pipeline unavailable</div> : filteredLeads.length === 0 ? <EmptyState title={leads.length ? "No prospects match this status" : "No prospects saved yet"} text={leads.length ? "Choose another status filter to see records." : "Run a public web search above, review the source, then save an opportunity to start your pipeline."} /> : <div className="lead-list">{filteredLeads.slice(0, view === "overview" ? 5 : undefined).map((lead) => <LeadRow key={lead.id} lead={lead} onStatus={updateStatus} onDraft={() => { setSelectedLead(lead); setDraftSubject(""); setDraftBody(""); setDraftError(""); setDraftSaved(false); }} onQualify={() => openQualification(lead)} />)}</div>}
+              {workspaceId && leads.length > 0 && <div className="pipeline-filters">
+                <label className="field">Search saved leads
+                  <input type="search" placeholder="Company, market, service or source" value={pipelineQuery}
+                    onChange={event => setPipelineQuery(event.target.value)} />
+                </label>
+                <label><input type="checkbox" checked={priorityOnly} onChange={event => setPriorityOnly(event.target.checked)} /> High priority (80+)</label>
+              </div>}
+              {!user ? <EmptyState title="Your CRM starts with real evidence" text="Sign in to save reviewed search results. The pipeline is empty until you add source-backed prospects." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading workspace records…</div> : loadError ? <div className="empty-inline">Pipeline unavailable</div> : filteredLeads.length === 0 ? <EmptyState title={leads.length ? "No prospects match these filters" : "No prospects saved yet"} text={leads.length ? "Clear the search or adjust your filters." : "Run a public web search above, review the source, then save an opportunity to start your pipeline."} /> : <div className="lead-list">{filteredLeads.slice(0, view === "overview" ? 5 : undefined).map((lead) => <LeadRow key={lead.id} lead={lead} onStatus={updateStatus} onDraft={() => { setSelectedLead(lead); setDraftSubject(""); setDraftBody(""); setDraftError(""); setDraftSaved(false); }} onQualify={() => openQualification(lead)} />)}</div>}
               {view === "overview" && user && filteredLeads.length > 5 && <button className="view-all" onClick={() => setView("leads")}>View all {filteredLeads.length} records <Icon name="arrow" size={14} /></button>}
             </section>
           )}
@@ -659,13 +682,16 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           <span>Shares the company and public source with {providers.ai}. Review suggestions before saving.</span>
         </div>}
         {suggestion && <section className="draft-evidence">
-          <b>AI suggestions for {qualifyingLead.service} ? verify against the source</b>
-          <p>Summary ? {suggestion.summary}</p>
-          <p>Hypothesis ? {suggestion.hypothesis}</p>
-          <p>Next action ? {suggestion.nextAction}</p>
-          <p>Suggested score ? {qualificationScoreFor(suggestion.ratings)} / 100</p>
+          <b>AI suggestions for {qualifyingLead.service} &middot; verify against the source</b>
+          <p>Summary &middot; {suggestion.summary}</p>
+          <p>{suggestion.ratings.service_fit >= 2
+            ? "Suggested service " + qualifyingLead.service
+            : "Insufficient evidence to recommend the selected service."}</p>
+          <p>Hypothesis &middot; {suggestion.hypothesis}</p>
+          <p>Next action &middot; {suggestion.nextAction}</p>
+          <p>Suggested score &middot; {qualificationScoreFor(suggestion.ratings)} / 100</p>
           {qualificationCriteria.map(({ id, label }) => suggestion.ratings[id] ?
-            <p key={id}>{label} ? {suggestion.ratings[id]}/4 ? {suggestion.evidence[id]}</p> : null)}
+            <p key={id}>{label} &middot; {suggestion.ratings[id]}/4 &middot; {suggestion.evidence[id]}</p> : null)}
           <button type="button" className="button button-outline" disabled={savingQualification} onClick={() => {
             setFacts(suggestion.summary);
             setHypothesis(suggestion.hypothesis);
@@ -731,4 +757,31 @@ function EmptyState({
   actionLabel?: string;
 }) {
   return <div className="empty-state"><div className="empty-icon"><Icon name="search" size={20} /></div><h3>{title}</h3><p>{text}</p>{action && <button className="button button-outline" onClick={action}>{actionLabel} <Icon name="arrow" size={14} /></button>}</div>;
+}
+
+function UsageSummary({ userId, refresh, providers }: { userId: string; refresh: number; providers: Providers }) {
+  const [summary, setSummary] = useState("Checking your provider usage...");
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    const controller = new AbortController();
+    async function load() {
+      const today = new Date().toISOString().slice(0, 10);
+      const { data, error } = await client.from("provider_usage").select("provider,attempts")
+        .eq("user_id", userId).eq("usage_day", today).abortSignal(controller.signal);
+      if (controller.signal.aborted) return;
+      if (error) {
+        setSummary("Provider usage unavailable.");
+        return;
+      }
+      const counts = [providers.search, providers.ai].filter(Boolean).map(name => {
+        const attempts = data.find(row => row.provider === name)?.attempts ?? 0;
+        return name + " " + attempts + "/15";
+      });
+      setSummary("Your attempts on " + today + " (UTC) · " + counts.join(" · ") + ". Shared limits also apply.");
+    }
+    void load();
+    return () => controller.abort();
+  }, [userId, refresh, providers.search, providers.ai]);
+  return <p className="usage-summary" role="status">{summary}</p>;
 }

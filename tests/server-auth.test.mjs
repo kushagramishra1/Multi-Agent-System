@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { verifyBearerUser } from "../src/lib/server-auth.ts";
+import { verifyBearerUser, reserveCall } from "../src/lib/server-auth.ts";
 
 test("workspace authorization checks Supabase identity and membership with the caller token", async (t) => {
   const env = { ...process.env };
@@ -35,4 +35,16 @@ test("workspace authorization checks Supabase identity and membership with the c
   assert.ok(calls.every(call => call.authorization === "Bearer test-token"));
   assert.equal(calls[5].url.pathname, "/rest/v1/workspace_members");
   assert.equal(calls[5].url.searchParams.get("user_id"), "eq.user");
+});
+
+test("provider requests fail closed if quotas are exhausted or unavailable", async () => {
+  for (const [data, error, status] of [[true, null, undefined], [false, null, 429], [null, {}, 503]]) {
+    const db = { rpc(name, args) {
+      assert.equal(name, "reserve_provider_call");
+      assert.deepEqual(args, { provider_name: "Tavily" });
+      return { abortSignal: async () => ({ data, error }) };
+    } };
+    const result = await reserveCall(db, "Tavily");
+    assert.equal(result?.status, status);
+  }
 });

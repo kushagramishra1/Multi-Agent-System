@@ -14,7 +14,7 @@ Evidence-first business development workspace for Kryntel.ai. It searches public
 ## Review workflow
 
 1. Search by market and service. Include the industry or company type in the query. Open the public source before saving. The market filter does not establish a company address.
-2. In the pipeline choose **Score**. Save a company summary grounded in the linked source, separate tentative opportunities, and add a next action. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80. Stage changes are manual. Score before advancing beyond research. Use Suggest research and score for optional AI assistance. Check every quote, summary and hypothesis before applying or saving.
+2. In the pipeline choose **Score**. Save a company summary grounded in the linked source, separate tentative opportunities, and add a next action. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80. Stage changes are manual. Score before advancing beyond research. Use Suggest research and score for optional AI assistance. Check every quote, summary and hypothesis before applying or saving. A service fit rating of at least 2/4 suggests the selected service for review. Use the saved lead search and priority filter to narrow the pipeline. Overview shows your daily provider attempts, including failures after quota reservation.
 3. Use the envelope on the lead to write or generate a draft. Check the source and claims. Save the draft, then open **Outreach drafts**. Editing a copy creates a separate unapproved version. Only a workspace owner can approve a saved version. The database records the reviewer and time. Approval never sends anything.
 
 See [milestone review](MILESTONE.md) for scope, costs, verification and remaining acceptance work.
@@ -43,7 +43,7 @@ Tavily and Gemini take precedence when configured. Missing keys select the corre
 | BRAVE_SEARCH_API_KEY | Optional alternative search | Only when Tavily is absent |
 | `OPENAI_API_KEY` | Optional alternative AI | Kept server-side; the saved company name, source title, URL, snippet and service are sent for draft generation |
 | `OPENAI_MODEL` | AI outreach drafts | Optional; defaults to `gpt-4o-mini` |
-| `NEXT_PUBLIC_APP_URL` | Auth redirects / deployment | Use the local URL for development and the production URL on Vercel |
+| `NEXT_PUBLIC_APP_URL` | Auth redirects / deployment | Optional override for signup redirects. Defaults to the current browser origin |
 
 Supabase setup:
 
@@ -74,7 +74,7 @@ npm run build
 Vercel runs the app and both server routes.
 
 1. Import `kushagramishra1/Multi-Agent-System` into Vercel and keep the detected Next.js framework and repository-root settings.
-2. Add the environment variables listed above in the Vercel project settings. Do not upload `.env.local`. Set `NEXT_PUBLIC_APP_URL` to the final Vercel production URL.
+2. Add the environment variables listed above in the Vercel project settings. Do not upload `.env.local`. Leave `NEXT_PUBLIC_APP_URL` unset to use the browser origin, or set it to the final production URL.
 3. Review [release checks](MILESTONE.md) and apply pending migrations to the production Supabase project before releasing the routes. Set Supabase Auth's site URL and redirect allowlist to include the Vercel production URL.
 4. Deploy and verify sign-in, tenant isolation, source links, record writes, API error paths, and that outreach remains draft-only. Redeploy after changing environment variables.
 

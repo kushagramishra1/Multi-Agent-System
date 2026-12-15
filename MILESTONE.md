@@ -1,20 +1,26 @@
 # Kryntel release review ? 15 December 2026
 
-Scope follows sections 6, 13, 14, 16 and 17 of the revised client acquisition brief. Phase 1 implementation is ready for integration testing. Production acceptance remains open.
+Scope follows sections 6, 13, 14, 16 and 17 of the revised client acquisition brief. Phase 1 has passed direct provider smoke tests. Signed-in production acceptance remains open.
 
 | Deliverable | Current evidence | Outstanding work |
 | --- | --- | --- |
 | Deployed workspace | Next.js, Supabase Auth, workspace RLS and a linked Vercel project | Release the reviewed build, verify redirects and complete a signed-in round trip |
 | Four specialised agents | Interactive search, source analysis, qualification suggestions and drafting share saved leads | Independent orchestration, scheduling, handoff history and retry controls |
 | India and international discovery | Six countries plus any market, service selection, free text for industry, city and business type. Tavily basic or Brave | Validate genuine results, source permissions and relevance in both market groups |
-| Research and qualification | One saved source per lead. Editable summary, hypothesis, selected service, next action and seven ratings. Positive AI ratings require exact snippet quotes. SQL validates the persisted rubric | Review AI accuracy and source provenance. Multi-source verification and automatic comparison across services remain open |
+| Research and qualification | One saved source per lead. Editable summary, hypothesis, selected service recommendation when service fit is rated at least 2/4, next action and seven ratings. Positive AI ratings require exact snippet quotes. SQL validates the persisted rubric | Review AI accuracy and source provenance. Multi-source verification and automatic comparison across services remain open |
 | Contacts | Manual assessment of decision-maker access | Permitted contact discovery and verification |
 | Active projects | User can search for postings and RFPs | Dedicated project records, buying-signal classification and expiry checks |
 | Outreach | Gemini or OpenAI drafts, manual editing, owner approval of an immutable version with timestamp | Verify live generation and approval. No sender, automated follow-up or proposal workflow |
-| CRM and reporting | Pipeline through won/lost, stage filter, counts and URL deduplication including common tracking tags | Same-company detection across distinct pages, richer profile filters, pagination, activity history, daily reports and revenue |
+| CRM and reporting | Pipeline through won/lost, stage and priority filters, saved lead search, counts and URL deduplication including common tracking tags | Same-company detection across distinct pages, richer profile filters, pagination, activity history, daily reports and revenue |
 | Source and documentation | README, migration scripts, tests and this checklist | Deployment evidence and recovery drill |
-| Costs | Daily provider attempt counters and limits in migration 4 | Reconcile credits, tokens, plan charges and actual spend |
+| Costs | Daily provider attempt counters on Overview and limits in migration 4 | Reconcile credits, tokens, plan charges and actual spend |
 | Real-world demonstration | Acceptance steps below | Founder trial, outcomes and validation report |
+
+## Verification record
+
+On 15 December 2026, direct Tavily basic searches for software development tenders returned 10 results for India and 10 for the UK. Results included tender directories and guides. These counts represent search results only. No buyer or current opportunity was verified. Gemini passed review validation using one public result and produced a 101-word unsent draft from public API documentation. These tests used local server credentials outside the signed-in application.
+
+Migration 4 was applied to the linked project with zero leads present. The scored pipeline constraint was validated. The usage table has RLS enabled, authenticated callers can execute the quota function and anonymous callers cannot. The full SQL fixture suite passed in a separate disposable database.
 
 ## Release checks
 
