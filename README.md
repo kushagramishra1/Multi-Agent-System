@@ -68,6 +68,16 @@ node --env-file=.env --env-file=.env.local scripts/configure-auth-email.mjs
 node --env-file=.env --env-file=.env.local scripts/configure-auth-email.mjs --apply
 ```
 
+To configure Resend directly instead of using Marketplace, set SUPABASE_OTP to your sending-only Resend API key and RESEND_FROM_EMAIL to an address on the verified domain. Supply these alongside the temporary SUPABASE_ACCESS_TOKEN in the local ignored environment. The following command updates the linked project's SMTP settings, three templates and redirect allowlist. It keeps the current Resend sender if RESEND_FROM_EMAIL is omitted. Run only for the intended project.
+
+```powershell
+node --env-file=.env --env-file=.env.local scripts/configure-auth-email.mjs --apply --resend
+```
+
+SUPABASE_OTP is the Resend SMTP password for this setup utility. Supabase issues and verifies the user codes. The application does not need the SMTP password or a management token at runtime. Remove the temporary management token and revoke it after use.
+
+If you close the dialog after requesting a code, select the same action again, enter the recipient address and choose **I already have a code**. The resend button requests a new email after the cooldown.
+
 Test with an approved inbox. Confirm signup, try password and email sign-in separately, request a reset, verify the latest code, update the password and sign in again. Check that expired codes fail. A successful email request alone does not confirm inbox delivery.
 
 ## Quality checks

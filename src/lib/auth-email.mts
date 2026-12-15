@@ -9,6 +9,12 @@ export async function requestEmail(auth: Client, type: Challenge, email: string,
   return auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: redirect } });
 }
 
+export function verifyEmailCode(auth: Client, type: Challenge, email: string, input: string) {
+  const token = input.replace(/\s/g, "");
+  if (!/^[0-9]{6,10}$/.test(token)) throw new RangeError("Enter the numeric code from the latest email.");
+  return auth.verifyOtp({ type, email: email.trim(), token });
+}
+
 export function authError(error: { code?: string; status?: number; message?: string }) {
   if (error.status === 429 || error.code === "over_email_send_rate_limit")
     return "Too many requests. Wait before trying again. Repeated failures may mean the email quota is exhausted.";

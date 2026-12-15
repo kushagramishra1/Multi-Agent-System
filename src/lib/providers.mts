@@ -42,9 +42,11 @@ export function providerFailure(error: unknown) {
 
 export async function searchWeb(search: { query: string; countryCode?: string }, market: string) {
   let rows: unknown;
-  const tavily = process.env.TAVILY_API_KEY?.trim();
+  const provider = providers().search;
+  if (!provider) throw new ProviderError(503, "Search is unavailable. Configure TAVILY_API_KEY in this deployment and redeploy.");
+  const tavily = provider === "Tavily";
   if (tavily) {
-    const payload = await request("https://api.tavily.com/search", { Authorization: "Bearer " + tavily }, {
+    const payload = await request("https://api.tavily.com/search", { Authorization: "Bearer " + process.env.TAVILY_API_KEY!.trim() }, {
       query: search.query, topic: "general", search_depth: "basic", max_results: 10,
       include_answer: false, include_raw_content: false,
       ...(search.countryCode ? { country: market.toLowerCase() } : {}),

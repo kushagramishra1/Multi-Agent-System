@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
-import { authError, requestEmail, type Challenge } from "@/lib/auth-email.mts";
+import { authError, requestEmail, verifyEmailCode, type Challenge } from "@/lib/auth-email.mts";
 
 const screens = {
   password: ["Welcome back", "Sign in"],
@@ -52,6 +52,23 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
     change("verify");
   }
 
+  async function resend() {
+    if (!client || wait || busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const { error } = await requestEmail(client.auth, challenge, email.trim(),
+        process.env.NEXT_PUBLIC_APP_URL || window.location.origin);
+      if (error) return setMessage(authError(error));
+      checkInbox(challenge);
+      setMessage("Request accepted. Use the newest email.");
+    } catch {
+      setMessage("Could not reach the authentication service. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!client || busy) return;
@@ -73,7 +90,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
         return;
       }
       if (screen === "verify") {
-        const { data, error } = await auth.verifyOtp({ type: challenge, email: address, token: token.trim() });
+        const { data, error } = await verifyEmailCode(auth, challenge, address, token);
         if (error) return setMessage(authError(error));
         if (!data.session) setMessage("The session could not be established. Request a new email.");
         // PASSWORD_RECOVERY opens the reset form in Dashboard. Other events sign in.
@@ -130,7 +147,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
           <input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} disabled={busy} required />
         </label>}
         {screen === "verify" && <label className="field">Email code
-          <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" maxLength={10}
+          <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" title="Enter 6 to 10 digits"
             value={token} onChange={e => setToken(e.target.value.replace(/\s/g, ""))} required />
         </label>}
         {(screen === "password" || screen === "register" || screen === "reset") && <label className="field">
@@ -152,7 +169,13 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
         <button className="auth-toggle" disabled={busy} onClick={() => change("signup")}>Resend confirmation email</button>
         <button className="auth-toggle" disabled={busy} onClick={() => change("register")}>New here? Create an account</button>
       </>}
-      {screen === "verify" && <button className="auth-toggle" disabled={busy || wait > 0} onClick={() => change(challenge)}>
+      {sending && <button className="auth-toggle" disabled={busy} onClick={() => {
+        if (!/^[^@\s]+@[^@\s]+$/.test(email.trim())) return setMessage("Enter the email address that received the code.");
+        setEmail(email.trim());
+        setChallenge(screen);
+        change("verify");
+      }}>I already have a code</button>}
+      {screen === "verify" && <button className="auth-toggle" disabled={busy || wait > 0} onClick={resend}>
         {wait ? "Request another email in " + wait + "s" : "Request another email"}
       </button>}
       {screen !== "password" && screen !== "reset" &&

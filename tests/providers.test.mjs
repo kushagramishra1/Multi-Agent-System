@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { buildDiscoverySearch } from "../src/lib/discovery-query.mts";
 import { generateJson, providers, searchWeb } from "../src/lib/providers.mts";
 import { validateReview } from "../src/lib/review.mts";
 
@@ -50,4 +51,19 @@ test("review requires unique known criteria and exact snippet quotes", () => {
     [{ ...rating, criterion: "unknown" }], [{ ...rating, evidence: "Funded project" }]]) {
     assert.equal(validateReview({ ...review, ratings }, source), null);
   }
+});
+
+test("India IT support search works with only Tavily configured and never requests Brave", async (t) => {
+  delete process.env.BRAVE_SEARCH_API_KEY;
+  process.env.TAVILY_API_KEY = "test-tavily";
+  const search = buildDiscoverySearch("it support", "India", "IT consulting and digital transformation");
+  const calls = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "https://api.tavily.com/search");
+    assert.match(JSON.parse(init.body).query, /it support/);
+    return Response.json({ results: [] });
+  });
+  assert.deepEqual(await searchWeb(search, "India"), []);
+  delete process.env.TAVILY_API_KEY;
+  await assert.rejects(searchWeb(search, "India"), { status: 503 });
+  assert.equal(calls.mock.callCount(), 1);
 });

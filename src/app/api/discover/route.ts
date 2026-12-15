@@ -4,7 +4,6 @@ import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
 import { markets, services } from "@/lib/services";
 import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
 
-
 export async function POST(request: Request) {
   const auth = await verifyBearerUser(request);
   if (!("db" in auth)) return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -12,7 +11,7 @@ export async function POST(request: Request) {
   const provider = providers().search;
   if (!provider) {
     return NextResponse.json(
-      { error: "Discovery is unavailable: configure Tavily or Brave to search public web sources." },
+      { error: "Search is unavailable. Configure TAVILY_API_KEY in this deployment and redeploy." },
       { status: 503 },
     );
   }

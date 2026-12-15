@@ -1,7 +1,7 @@
 // Operator-only utility. Run locally with a temporary Supabase management token.
 import { readFileSync } from "node:fs";
 
-const project = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname.match(/^([a-z0-9]+)\.supabase\.co$/)?.[1];
+const project = process.env.NEXT_PUBLIC_SUPABASE_URL?.match(/^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/)?.[1];
 const token = process.env.SUPABASE_ACCESS_TOKEN;
 if (!project || !token) {
   console.error("Set a valid Supabase project URL and a local SUPABASE_ACCESS_TOKEN.");
@@ -25,16 +25,40 @@ for (const kind of ["confirmation", "recovery", "magic_link"]) {
   templates["mailer_templates_" + kind + "_content"] = readFileSync(path, "utf8");
 }
 const origin = "https://multi-agent-system-olive.vercel.app";
+const useResend = process.argv.includes("--resend");
+if (useResend && !process.argv.includes("--apply")) {
+  throw new Error("Use --apply --resend to set SMTP and templates together.");
+}
 let settings = await config();
 if (process.argv.includes("--apply")) {
   if (project !== "vthfydpqudfrmampwqae") throw new Error("Unexpected Supabase project.");
   const urls = new Set((settings.uri_allow_list || "").split(",").map(s => s.trim()).filter(Boolean));
   urls.add(origin);
-  await config({ ...templates, uri_allow_list: [...urls].join(",") });
+  const changes = { ...templates, uri_allow_list: [...urls].join(",") };
+  if (useResend) {
+    const key = process.env.SUPABASE_OTP?.trim();
+    const sender = process.env.RESEND_FROM_EMAIL?.trim() ||
+      (settings.smtp_host === "smtp.resend.com" && settings.smtp_admin_email);
+    if (!key || !/^re_[A-Za-z0-9_-]+$/.test(key)) throw new Error("Missing Resend SMTP key in SUPABASE_OTP.");
+    if (!sender || !/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(sender)) {
+      throw new Error("Set RESEND_FROM_EMAIL to an address on your verified sending domain.");
+    }
+    Object.assign(changes, {
+      smtp_host: "smtp.resend.com",
+      smtp_port: "465",
+      smtp_user: "resend",
+      smtp_pass: key,
+      smtp_admin_email: sender,
+      smtp_sender_name: "Kryntel AI",
+    });
+  }
+  await config(changes);
   settings = await config();
 }
 const result = {
   customSMTP: Boolean(settings.smtp_host && settings.smtp_admin_email && settings.smtp_user),
+  ...(useResend && { resend: settings.smtp_host === "smtp.resend.com" &&
+    settings.smtp_user === "resend" && Number(settings.smtp_port) === 465 }),
   confirmationRequired: settings.mailer_autoconfirm === false,
   productionRedirect: settings.site_url?.replace(/\/$/, "") === origin ||
     settings.uri_allow_list?.split(",").some(s => s.trim().replace(/\/$/, "") === origin),
