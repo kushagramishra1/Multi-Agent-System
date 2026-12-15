@@ -1,9 +1,11 @@
+import { ContactDetails } from "./contact-details";
 import type { DiscoveryReport } from "@/lib/agents.mts";
 
 type Props = {
   report: DiscoveryReport;
   open: (
-    view: "qualification" | "research" | "outreach" | "development",
+    view:
+      "contacts" | "qualification" | "research" | "outreach" | "development",
   ) => void;
 };
 
@@ -37,8 +39,17 @@ export function DiscoveryResults({ report, open }: Props) {
           </p>
           {row.status === "scored" && (
             <>
+              <div className="discovery-contact">
+                <ContactDetails info={row.contact} />
+              </div>
               <p>{row.nextAction}</p>
               <div>
+                <button
+                  className="button button-outline"
+                  onClick={() => open("contacts")}
+                >
+                  View contacts
+                </button>
                 <button
                   className="button button-outline"
                   onClick={() => open("qualification")}

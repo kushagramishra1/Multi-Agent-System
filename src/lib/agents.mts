@@ -1,3 +1,8 @@
+import {
+  contactInstructions,
+  contactPages,
+  publicContact,
+} from "./contacts.mts";
 import { services, serviceDetails } from "./services.ts";
 import {
   qualificationCriteria,
@@ -142,16 +147,29 @@ export async function researchCompany(
           .includes(company.toLowerCase()),
     )
     .slice(0, 4);
-  const pages = [source, ...related].map(({ url, title, snippet }) => ({
-    url,
-    title,
-    snippet: url === source.url ? snippet : snippet.slice(0, 1800),
-  }));
+  // Contact lookup is optional. A missing route must not prevent scoring.
+  let contactSearch = "complete";
+  const routes = await contactPages(company, market, tools).catch(() => {
+    contactSearch = "unavailable";
+    return [];
+  });
+  const pool = [source, ...related.slice(0, 2), ...routes, ...related.slice(2)];
+  const pages = pool
+    .filter(
+      (p, index) => pool.findIndex((other) => other.url === p.url) === index,
+    )
+    .slice(0, 5)
+    .map(({ url, title, snippet }) => ({
+      url,
+      title,
+      snippet: url === source.url ? snippet : snippet.slice(0, 1800),
+    }));
   const evidence = pages.map((p) => p.title + "\n" + p.snippet).join("\n---\n");
 
   const response = fields(
     await tools.model(
-      "Company research agent. Return JSON {summary,hypothesis,products,businessModel,technology,hiring,announcements,industry,location,website,contactIndex,person,role,email,project,budget,deadline,skills}. Summarise only explicit facts about this company in summary. In hypothesis explain the possible opportunity and why Kryntel might help. No scores. Every other text field must be a verbatim excerpt from one page or empty. Do not infer intent, budgets or requirements. Use only professional contacts explicitly associated with this company on one page at zero-based contactIndex. Copy project and related fields only for an explicit procurement request on page zero. Do not treat vendor marketing as demand.",
+      "Company research agent. Return JSON {summary,hypothesis,products,businessModel,technology,hiring,announcements,industry,location,website,contactIndex,person,role,email,phone,project,budget,deadline,skills}. Summarise only explicit facts about this company in summary. In hypothesis explain the possible opportunity and why Kryntel might help. No scores. Every other text field must be a verbatim excerpt from one page or empty. Do not infer intent, budgets or requirements. Use only professional contacts explicitly associated with this company on one page at zero-based contactIndex. Copy project and related fields only for an explicit procurement request on page zero. Do not treat vendor marketing as demand. " +
+        contactInstructions,
       { company, signal, kind, service, capabilities: serviceDetails, pages },
     ),
   );
@@ -165,14 +183,6 @@ export async function researchCompany(
     hypothesis.length > 1000
   )
     throw Error("Invalid research");
-  const contact =
-    typeof response.contactIndex === "number"
-      ? pages[response.contactIndex]
-      : undefined;
-  const bio = contact ? contact.title + " " + contact.snippet : "";
-  const role = exact(response.role, bio);
-  const person = role ? exact(response.person, bio) : "";
-  const email = exact(response.email, bio);
   const project = exact(response.project, text, 700);
 
   const intel = {
@@ -184,10 +194,8 @@ export async function researchCompany(
     technology: exact(response.technology, evidence, 450),
     hiring: exact(response.hiring, evidence, 450),
     announcements: exact(response.announcements, evidence, 450),
-    person,
-    role,
-    contactSource: role ? contact?.url : "",
-    email: role && /^[^@\s]+@[^@\s]+\.[a-z]+$/i.test(email) ? email : "",
+    ...publicContact(company, pages, response),
+    contactSearch,
     project,
     budget: project ? exact(response.budget, text) : "",
     deadline: project ? exact(response.deadline, text) : "",
@@ -234,7 +242,13 @@ export async function qualifyOpportunity(
         capabilities: serviceDetails,
         summary,
         hypothesis,
-        researchFindings: { ...intel, pages: undefined, email: undefined },
+        researchFindings: {
+          ...intel,
+          pages: undefined,
+          email: undefined,
+          phone: undefined,
+          contactEvidence: undefined,
+        },
         excerpts: excerpts.map((text, id) => ({ id, text })),
       },
     ),
@@ -449,6 +463,15 @@ export async function searchAndQualify(
         ...identity,
         status: "scored" as const,
         drafted: "body" in result,
+        contact: {
+          person: result.intel.person,
+          role: result.intel.role,
+          email: result.intel.email,
+          phone: result.intel.phone,
+          contactPage: result.intel.contactPage,
+          contactSource: result.intel.contactSource,
+          contactSearch: result.intel.contactSearch,
+        },
         score: result.score,
         qualified: outreachReady(result.summary, result.score, result.reasons),
         message: result.message,
@@ -468,10 +491,10 @@ export async function searchAndQualify(
     }
   }
   // Finish each buyer before spending quota on the next. Reserve enough
-  // time for one web lookup and three model calls before starting another.
+  // time for two web lookups and three model calls before starting another.
   const outcomes: Awaited<ReturnType<typeof processOne>>[] = [];
   for (const lead of buyers.slice(0, interactiveLimit)) {
-    if (limited || Date.now() - started > 90000) break;
+    if (limited || Date.now() - started > 75000) break;
     outcomes.push(await processOne(lead));
   }
   const scored = outcomes.filter((row) => row.status === "scored").length;

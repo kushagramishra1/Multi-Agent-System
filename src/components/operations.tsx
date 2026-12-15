@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
+import { type Contact, displayContact } from "@/lib/contacts.mts";
 import { sourceKey } from "@/lib/evidence.mts";
 import { dailyReport } from "@/lib/report.mts";
 
@@ -10,7 +11,7 @@ type Lead = {
   next_action: string | null;
   lead_score: number | null;
   discovered_at: string;
-  intelligence?: {
+  intelligence?: Contact & {
     project?: string;
     signal?: string;
     person?: string;
@@ -87,6 +88,10 @@ export function Operations({
   const lead = leads.find((l) => l.id === selected) ?? leads[0];
   const intel = lead?.intelligence;
   const history = events.filter((e) => e.lead_id === lead?.id);
+  const details = displayContact(
+    intel,
+    history.find((row) => row.kind.startsWith("Contact ")),
+  );
   const report = dailyReport(day, leads, events);
   useEffect(() => {
     let active = true;
@@ -306,6 +311,13 @@ export function Operations({
                         Permitted public source
                         <input
                           name="Source"
+                          defaultValue={
+                            kind.startsWith("Contact")
+                              ? details.contactSource ||
+                                details.contactPage ||
+                                ""
+                              : ""
+                          }
                           type="url"
                           required
                           pattern="https?://.+"
@@ -322,9 +334,22 @@ export function Operations({
                         : ["Professional name", "Role", "Business contact"]
                       ).map((name, index) => (
                         <label className="field" key={name}>
-                          {name}
+                          {name === "Professional name"
+                            ? "Professional name or department"
+                            : name}
                           <input
                             name={name}
+                            defaultValue={
+                              kind.startsWith("Contact")
+                                ? [
+                                    details.person,
+                                    details.role,
+                                    details.email ||
+                                      details.phone ||
+                                      details.contactPage,
+                                  ][index] || ""
+                                : ""
+                            }
                             required={index === 0}
                             maxLength={200}
                             placeholder={index ? "Leave empty if unknown" : ""}

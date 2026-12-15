@@ -1,6 +1,13 @@
+import {
+  contactInstructions,
+  contactPages,
+  publicContact,
+  hasRoute,
+} from "@/lib/contacts.mts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
 import {
+  type Source,
   orchestrate,
   searchAndQualify,
   researchCompany,
@@ -123,7 +130,7 @@ export async function POST(request: Request) {
     const { data: lead, error } = await auth.db
       .from("leads")
       .select(
-        "company_name,source_url,source_title,source_snippet,service,description,status,research_facts,research_hypothesis,intelligence",
+        "company_name,source_url,source_title,source_snippet,service,description,status,research_facts,research_hypothesis,intelligence,updated_at,workspace_id",
       )
       .eq("id", body.leadId)
       .maybeSingle();
@@ -153,6 +160,70 @@ export async function POST(request: Request) {
     };
     try {
       const company = lead.company_name;
+      if (body.task === "contact") {
+        if (!providers().search)
+          return Response.json(
+            { error: "Contact search is unavailable." },
+            { status: 503 },
+          );
+        const found = await contactPages(company, "Any market", tools);
+        const previous = lead.intelligence ?? {};
+        const savedPages: Source[] = previous.pages?.length
+          ? previous.pages
+          : [
+              {
+                title: lead.source_title,
+                url: lead.source_url,
+                snippet: lead.source_snippet,
+              },
+            ];
+        const pages = [...found.slice(0, 5), ...savedPages].map(
+          ({ title, url, snippet }) => ({
+            title,
+            url,
+            snippet: snippet.slice(0, 1800),
+          }),
+        );
+        const response = await tools.model(
+          "Return a JSON object. " + contactInstructions,
+          { company, pages },
+        );
+        const info = publicContact(
+          company,
+          pages,
+          (response ?? {}) as Record<string, unknown>,
+        );
+        if (!hasRoute(info))
+          return Response.json({
+            message:
+              "No public business email, office phone or contact page found. Existing details were kept.",
+          });
+        const intelligence = {
+          ...previous,
+          ...info,
+          contactSearch: "complete",
+        };
+        const { data, error } = await db
+          .from("leads")
+          .update({ intelligence, updated_at: new Date().toISOString() })
+          .eq("id", body.leadId)
+          .eq("workspace_id", lead.workspace_id)
+          .eq("updated_at", lead.updated_at)
+          .select("id")
+          .maybeSingle();
+        if (error || !data)
+          return Response.json(
+            {
+              error:
+                "Could not update this contact. Refresh the opportunity and retry.",
+            },
+            { status: 409 },
+          );
+        return Response.json({
+          message: "Saved to Contacts. Verify the source before outreach.",
+          saved: true,
+        });
+      }
       const saved = body.task === "qualify";
       if (saved && !lead.research_facts?.trim())
         return Response.json(
@@ -217,6 +288,18 @@ export async function POST(request: Request) {
         ),
       });
     } catch (error) {
+      if (body.task === "contact") {
+        const status = error instanceof ProviderError ? error.status : 502;
+        return Response.json(
+          {
+            error:
+              status === 429
+                ? "Search or AI limit reached. Retry later."
+                : "Contact lookup failed. Existing records were kept.",
+          },
+          { status },
+        );
+      }
       if (error instanceof ProviderError) return providerFailure(error);
       return Response.json(
         {

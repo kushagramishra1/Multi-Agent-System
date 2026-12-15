@@ -31,6 +31,8 @@ import {
   Inbox,
   ArrowDownUp,
 } from "lucide-react";
+import { ContactDetails } from "./contact-details";
+import { displayContact, hasRoute } from "@/lib/contacts.mts";
 import { AgentArt } from "./agent-art";
 import type { Lead, Draft } from "./dashboard";
 import type { Entry } from "./operations";
@@ -239,7 +241,45 @@ export function Crm({
     }
   }
   const [adding, setAdding] = useState(false);
-  const [profile, setProfile] = useState<Lead | null>(null);
+  const [selectedProfile, setProfile] = useState<Lead | null>(null);
+  const profile =
+    leads.find((l) => l.id === selectedProfile?.id) ?? selectedProfile;
+  const [finding, setFinding] = useState("");
+  const [lookup, setLookup] = useState({ id: "", message: "" });
+  async function findContact(lead: Lead) {
+    const client = getSupabaseClient();
+    if (!client || finding) return;
+    setFinding(lead.id);
+    setLookup({
+      id: lead.id,
+      message: "Looking for a public business channel…",
+    });
+    try {
+      const session = (await client.auth.getSession()).data.session;
+      if (!session) throw Error("Sign in again to search for contacts.");
+      const response = await fetch("/api/agents", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + session.access_token,
+        },
+        body: JSON.stringify({ task: "contact", leadId: lead.id }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.message)
+        throw Error(data?.error || "Contact search interrupted. Retry later.");
+      setLookup({ id: lead.id, message: data.message });
+      if (data.saved) refresh();
+    } catch (error) {
+      setLookup({
+        id: lead.id,
+        message:
+          error instanceof Error ? error.message : "Contact search failed.",
+      });
+    } finally {
+      setFinding("");
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [filters, setFilters] = useState({
@@ -313,7 +353,16 @@ export function Crm({
   const contact = (l: Lead) =>
     events.find((e) => e.lead_id === l.id && e.kind.startsWith("Contact "));
   const contacts = leads.filter(
-    (l) => l.intelligence?.person || l.intelligence?.email || contact(l),
+    (l) =>
+      l.lead_score != null ||
+      l.intelligence?.person ||
+      hasRoute(l.intelligence) ||
+      contact(l),
+  );
+  const records = contacts.filter(
+    (l) =>
+      hasRoute(displayContact(l.intelligence, contact(l))) ||
+      displayContact(l.intelligence, contact(l)).person,
   );
   const active = leads.filter((l) => !["won", "lost"].includes(l.status));
   const pinned = leads.filter((l) => saved.includes(l.id));
@@ -375,6 +424,9 @@ export function Crm({
             l.intelligence?.project,
             l.intelligence?.person,
             l.intelligence?.email,
+            l.intelligence?.phone,
+            l.intelligence?.role,
+            l.intelligence?.contactPage,
             l.research_facts,
             l.source_url,
             contact?.detail,
@@ -418,6 +470,11 @@ export function Crm({
         "Deadline",
         "Source",
         "Contact",
+        "Business email",
+        "Office phone",
+        "Contact page",
+        "Contact source",
+        "Review",
         "Reminder",
         "Due",
       ],
@@ -429,7 +486,12 @@ export function Crm({
         l.status,
         deadline,
         l.source_url,
-        contact?.detail || l.intelligence?.person,
+        displayContact(l.intelligence, contact).person,
+        displayContact(l.intelligence, contact).email,
+        displayContact(l.intelligence, contact).phone,
+        displayContact(l.intelligence, contact).contactPage,
+        displayContact(l.intelligence, contact).contactSource,
+        contact?.kind || "Unverified",
         reminder?.detail,
         reminder?.due,
       ]),
@@ -458,7 +520,7 @@ export function Crm({
   const stats = [
     ["Open opportunities", active.length, Target, "opportunities"],
     ["Ready for outreach", ready.length, ShieldCheck, "development"],
-    ["Contact records", contacts.length, ContactRound, "contacts"],
+    ["Contact records", records.length, ContactRound, "contacts"],
     ["Due or overdue", due.length, CalendarClock, "followups"],
   ] as const;
   const filter = (
@@ -906,7 +968,9 @@ export function Crm({
                               ? "Source"
                               : "Company or request"}
                       </th>
-                      <th>Country</th>
+                      <th>
+                        {view === "contacts" ? "Business channel" : "Country"}
+                      </th>
                       <th>Service</th>
                       <th>
                         <button onClick={() => setSort(!sort)}>
@@ -922,12 +986,11 @@ export function Crm({
                     {rows
                       .slice(0, limit)
                       .map(({ l, reminder, contact, deadline }) => {
+                        const route = displayContact(l.intelligence, contact);
                         const primary =
                           reminder?.detail ||
                           (view === "contacts"
-                            ? l.intelligence?.person ||
-                              contact?.detail ||
-                              l.intelligence?.email
+                            ? route.person || l.company_name
                             : view === "sources"
                               ? l.source_title
                               : view === "opportunities"
@@ -959,20 +1022,64 @@ export function Crm({
                                 <button onClick={() => setProfile(l)}>
                                   <strong>{primary}</strong>
                                   <small>
-                                    {primary === l.company_name
-                                      ? l.intelligence?.industry ||
-                                        l.source_title
-                                      : l.company_name}
+                                    {view === "contacts"
+                                      ? primary === l.company_name
+                                        ? route.role ||
+                                          (eligible(l)
+                                            ? "Qualified"
+                                            : "Review opportunity")
+                                        : l.company_name
+                                      : primary === l.company_name
+                                        ? l.intelligence?.industry ||
+                                          l.source_title
+                                        : l.company_name}
                                   </small>
                                 </button>
                               </div>
                             </td>
-                            <td data-label="Country">
-                              {country(l) || "—"}
-                              {!l.country && country(l) && (
-                                <small>Search market</small>
-                              )}
-                            </td>
+                            {view === "contacts" ? (
+                              <td
+                                data-label="Business channel"
+                                className="channel-cell"
+                              >
+                                {route.email && <span>{route.email}</span>}
+                                {route.phone && <span>{route.phone}</span>}
+                                {route.contactPage &&
+                                  sourceKey(route.contactPage) && (
+                                    <a
+                                      href={route.contactPage}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      Contact page ↗
+                                    </a>
+                                  )}
+                                {!hasRoute(route) && (
+                                  <span>Contact needed</span>
+                                )}
+                                {route.contactSource &&
+                                  route.contactSource !== route.contactPage &&
+                                  sourceKey(route.contactSource) && (
+                                    <a
+                                      href={route.contactSource}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      Source ↗
+                                    </a>
+                                  )}
+                                {lookup.id === l.id && (
+                                  <small role="status">{lookup.message}</small>
+                                )}
+                              </td>
+                            ) : (
+                              <td data-label="Country">
+                                {country(l) || "—"}
+                                {!l.country && country(l) && (
+                                  <small>Search market</small>
+                                )}
+                              </td>
+                            )}
                             <td data-label="Service">
                               <span className="crm-service">
                                 {shortService[services.indexOf(l.service)] ||
@@ -1001,11 +1108,21 @@ export function Crm({
                             >
                               <span
                                 className={
-                                  "crm-stage " + (eligible(l) ? "ready" : "")
+                                  "crm-stage " +
+                                  ((
+                                    view === "contacts"
+                                      ? route.verified
+                                      : eligible(l)
+                                  )
+                                    ? "ready"
+                                    : "")
                                 }
                               >
                                 {view === "contacts"
-                                  ? contact?.kind || "Unverified"
+                                  ? contact?.kind ||
+                                    (hasRoute(route)
+                                      ? "Needs review"
+                                      : "Missing")
                                   : label(l.status)}
                               </span>
                             </td>
@@ -1021,7 +1138,9 @@ export function Crm({
                                   reminder
                                     ? activity(l.id, "Completed")
                                     : view === "contacts"
-                                      ? activity(l.id, "Contact verified")
+                                      ? !hasRoute(route) && !contact
+                                        ? findContact(l)
+                                        : setProfile(l)
                                       : view === "development"
                                         ? draft(l)
                                         : view === "sources"
@@ -1032,7 +1151,11 @@ export function Crm({
                                 {reminder
                                   ? "Complete"
                                   : view === "contacts"
-                                    ? "Verify"
+                                    ? !hasRoute(route) && !contact
+                                      ? finding === l.id
+                                        ? "Searching…"
+                                        : "Find contact"
+                                      : "Review"
                                     : view === "development"
                                       ? "Draft"
                                       : view === "qualification"
@@ -1146,17 +1269,31 @@ export function Crm({
               </>
             )}
             <h3>Contact</h3>
-            <p>
-              {[
-                profile.intelligence?.person,
-                profile.intelligence?.role,
-                profile.intelligence?.email,
-              ]
-                .filter(Boolean)
-                .join(" · ") ||
-                contact(profile)?.detail ||
-                "No confirmed details"}
-            </p>
+            <ContactDetails
+              info={profile.intelligence}
+              event={contact(profile)}
+            />
+            {lookup.id === profile.id && <p role="status">{lookup.message}</p>}
+            <div className="crm-actions">
+              {!contact(profile) && !hasRoute(profile.intelligence) && (
+                <button
+                  className="button button-outline"
+                  disabled={!!finding}
+                  onClick={() => findContact(profile)}
+                >
+                  {finding === profile.id ? "Searching…" : "Find contact"}
+                </button>
+              )}
+              <button
+                className="button button-outline"
+                onClick={() => {
+                  setProfile(null);
+                  activity(profile.id, "Contact verified");
+                }}
+              >
+                Record verification
+              </button>
+            </div>
             <h3>Next action</h3>
             <p>
               {profile.next_action ||

@@ -7,7 +7,7 @@ Sign in, enter the public search, market and service, then choose **Search & qua
 1. Discovery searches the web and ranks buyers. A buyer name and demand signal must appear in the same result. An existing company name or source is skipped. An interactive run processes up to three new buyers in order, subject to time and provider limits. A daily run targets one new buyer. Search results include source links even when no new buyer qualifies for research.
 2. Research searches for public business information and includes up to four related excerpts with the original. The research call returns a factual summary for review, a separate hypothesis, and source excerpts for products, business model, technology, hiring, and announcements. Review snippets, links, role and contact candidates against permitted sources. A matching quotation does not establish that a claim is true or current.
 3. A separate qualification call takes the research output and validates quotes, calculates the seven-factor score, and compares the approved capabilities. The selected service drives scoring. Review the alternative recommendation before changing the pitch.
-4. Outreach prepares a draft when score is at least 60, service fit is at least 2 and requirement evidence is positive. If drafting fails the research stays available. Inspect **Agent run history** and rerun a failed search manually. Daily runs share existing quota limits. A daily run uses up to two searches and four model calls. A three-buyer search uses up to four searches and ten model calls. The scheduler claims one workspace at a time within a bounded window, up to 15 runs per invocation. Unprocessed campaigns wait for the next invocation.
+4. Outreach prepares a draft when score is at least 60, service fit is at least 2 and requirement evidence is positive. If drafting fails the research stays available. Inspect **Agent run history** and rerun a failed search manually. Daily runs share existing quota limits. A daily run uses up to three searches and four model calls. A three-buyer search uses up to seven searches and ten model calls. The scheduler claims one workspace at a time within a bounded window, up to 15 runs per invocation. Unprocessed campaigns wait for the next invocation.
 
 Use **Activity & opportunities** to record verified or rejected contacts, project details, published deadlines, follow-ups, meetings and outcomes. Confirm company and role independently. Avoid private data. Public search and model providers receive snippets that may contain professional contact information. Review provider permissions before enabling daily search.
 
@@ -18,6 +18,12 @@ Owners approve a saved version. Open approved emails in a mail client, verify re
 ## Workspace
 
 Opportunities shows open leads. Use the bookmark icon for a private Saved list across devices. Country filters also include the search market when the address is unknown. These results are labelled in the table. Click a company name for evidence, history and follow-up actions. Export downloads the filtered records as CSV. Contacts shows verification activity and public contact candidates. Follow-ups lists open reminders. A completion entry clears prior reminders for that company.
+
+## Reaching a buyer
+
+Company research searches public business channels for every buyer. The lead stores the contact evidence and source alongside its score. **Contacts** also lists scored buyers with missing details. Use **Find contact** there to check an older record or retry a missing channel without rescoring. A lookup uses up to one web search and one AI call. A missing channel does not disqualify an opportunity.
+
+Open the contact and check the public source, buyer identity, role and any tender submission rules. Use **Record verification** to confirm a business channel or reject an incorrect suggestion. A suggested role is a recommendation. Contact verification and founder approval are separate steps. Approved drafts prefill a recipient only from a verified business email. Contact pages and office numbers remain available for manual follow-up.
 
 ## Reviewing saved leads
 

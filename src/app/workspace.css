@@ -1250,7 +1250,7 @@ body {
   border-radius: 12px;
   margin-top: 12px;
 }
-.run-results article > div {
+.run-results article > div:not(.discovery-contact) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1261,7 +1261,7 @@ body {
   justify-content: flex-start;
   margin-top: 12px;
 }
-.run-results strong {
+.run-results article > div > strong {
   background: #fff1cd;
   color: #824309;
   border-radius: 8px;
@@ -1291,5 +1291,42 @@ body {
 .crm-shell .discovery-disclaimer p,
 .crm-shell .search-loading {
   font-size: 13px;
+  color: var(--muted);
+}
+
+.contact-details {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  background: #fafaf8;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.contact-details strong {
+  font-weight: 650;
+}
+.channel-cell > span,
+.channel-cell > a {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 230px;
+}
+.contact-details a,
+.channel-cell a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.contact-details summary {
+  cursor: pointer;
+}
+.contact-details details {
+  white-space: pre-line;
   color: var(--muted);
 }
