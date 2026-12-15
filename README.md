@@ -4,17 +4,17 @@ Evidence-first business development workspace for Kryntel.ai. It searches public
 
 ## What this MVP does (and does not do)
 
-- Searches public web pages through the Brave Search API. It does not scrape LinkedIn, bypass access controls, or gather private contact details.
+- Searches public web pages through Tavily or Brave Search. It does not scrape LinkedIn, bypass access controls, or gather private contact details.
 - Displays the original source URL, title, snippet, and search date for every result. Search results are leads to review, **not verified buying intent**.
 - Requires a person to confirm the company name before saving a result. It does not seed demo companies, pipeline rows, scores, or KPI values.
 - Starts saved records as unscored and `Discovered`. Qualification scores must be based on reviewed evidence; the app does not infer a budget, intent, contact, or requirement.
-- Can generate an editable outreach draft using OpenAI. Drafting is never sending: no email sender or automated external messaging is implemented.
+- Can generate an editable outreach draft using Gemini or OpenAI. Drafting is never sending: no email sender or automated external messaging is implemented.
 - Uses only the capabilities listed in the supplied Kryntel project brief: AI/ML, software development, IT consulting/digital transformation, business automation, and outsourcing/partnerships.
 
 ## Review workflow
 
 1. Search by market and service. Include the industry or company type in the query. Open the public source before saving. The market filter does not establish a company address.
-2. In the pipeline choose **Score**. Save a company summary grounded in the linked source, separate tentative opportunities, and add a next action. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80. Stage changes are manual.
+2. In the pipeline choose **Score**. Save a company summary grounded in the linked source, separate tentative opportunities, and add a next action. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80. Stage changes are manual. Score before advancing beyond research. Use Suggest research and score for optional AI assistance. Check every quote, summary and hypothesis before applying or saving.
 3. Use the envelope on the lead to write or generate a draft. Check the source and claims. Save the draft, then open **Outreach drafts**. Editing a copy creates a separate unapproved version. Only a workspace owner can approve a saved version. The database records the reviewer and time. Approval never sends anything.
 
 See [milestone review](MILESTONE.md) for scope, costs, verification and remaining acceptance work.
@@ -28,20 +28,26 @@ if (!(Test-Path -LiteralPath .env.local)) { Copy-Item .env.example .env.local }
 npm install
 ```
 
-Set credentials in `.env.local`:
+Keep development credentials in `.env.local` only. Never commit keys or give provider keys a NEXT_PUBLIC_ prefix. Production uses Vercel project variables. Never upload a database password to the client or to this app's hosting environment.
+
+Tavily and Gemini take precedence when configured. Missing keys select the corresponding alternative if configured. Failed requests never switch providers. Search queries go to the search provider. AI suggestions and drafts send the saved company, title, source URL, snippet and service scope to the model. Use only public information approved for that provider. Free tiers can have data-use and billing restrictions.
+
 
 | Variable | Required for | Notes |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Sign-in and CRM persistence | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Sign-in and CRM persistence | Supabase publishable/anon key; never put a service-role key here |
-| `BRAVE_SEARCH_API_KEY` | Live public web discovery | Kept server-side; without it discovery returns an explicit configuration error |
-| `OPENAI_API_KEY` | AI outreach drafts | Kept server-side; the saved company name, source title, URL, snippet and service are sent for draft generation |
+| TAVILY_API_KEY | Search | Server only, basic search with up to ten results |
+| GEMINI_API_KEY | Research, scoring suggestions and drafts | Server only |
+| GEMINI_MODEL | Optional model override | Defaults to gemini-3.1-flash-lite |
+| BRAVE_SEARCH_API_KEY | Optional alternative search | Only when Tavily is absent |
+| `OPENAI_API_KEY` | Optional alternative AI | Kept server-side; the saved company name, source title, URL, snippet and service are sent for draft generation |
 | `OPENAI_MODEL` | AI outreach drafts | Optional; defaults to `gpt-4o-mini` |
 | `NEXT_PUBLIC_APP_URL` | Auth redirects / deployment | Use the local URL for development and the production URL on Vercel |
 
 Supabase setup:
 
-1. On a new project, apply all three files in `supabase/migrations/` in filename order, ending with `20261214000200_research_review.sql`. On an existing project, apply only pending migrations.
+1. On a new project, apply all four files in `supabase/migrations/` in filename order, ending with `20261215000000_provider_controls.sql`. On an existing project, apply only pending migrations.
 2. Configure Supabase Auth's site URL and redirect allowlist for `http://localhost:3000` and the deployed app URL.
 3. Run `npm run dev` after saving the credentials. Restart an existing server after changing environment variables. Create an account in the app. A database trigger creates a private workspace for each confirmed new user. Invite/team membership administration is not included in this MVP.
 4. Confirm the account and sign in. Workspace tables use row-level security; never disable RLS or add a service-role credential to the browser.
@@ -69,7 +75,7 @@ Vercel runs the app and both server routes.
 
 1. Import `kushagramishra1/Multi-Agent-System` into Vercel and keep the detected Next.js framework and repository-root settings.
 2. Add the environment variables listed above in the Vercel project settings. Do not upload `.env.local`. Set `NEXT_PUBLIC_APP_URL` to the final Vercel production URL.
-3. Apply all pending SQL migrations to the production Supabase project. Set Supabase Auth's site URL and redirect allowlist to include the Vercel production URL.
+3. Review [release checks](MILESTONE.md) and apply pending migrations to the production Supabase project before releasing the routes. Set Supabase Auth's site URL and redirect allowlist to include the Vercel production URL.
 4. Deploy and verify sign-in, tenant isolation, source links, record writes, API error paths, and that outreach remains draft-only. Redeploy after changing environment variables.
 
 After deployment, use the Vercel URL as the live app URL; the GitHub Pages URL will remain unavailable unless a separate static site is intentionally configured.

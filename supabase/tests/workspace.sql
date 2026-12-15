@@ -25,6 +25,24 @@ begin
     raise exception 'Duplicate accepted';
   exception when unique_violation then null;
   end;
+  begin
+    insert into public.leads(workspace_id, company_name, service, description, source_url,
+      source_title, source_snippet, discovered_at)
+    values (workspace, 'Test', 'Software development', 'query', 'https://example.invalid/a?utm_source=test&gclid=a',
+      'Title', 'Source', now());
+    raise exception 'Tracking duplicate accepted';
+  exception when unique_violation then null;
+  end;
+  begin
+    update public.leads set status='qualified' where id=prospect;
+    raise exception 'Unscored qualification accepted';
+  exception when check_violation then null;
+  end;
+  for i in 1..15 loop
+    if not public.reserve_provider_call('Gemini') then raise exception 'Quota failed'; end if;
+  end loop;
+  if public.reserve_provider_call('Gemini') then raise exception 'Quota exceeded'; end if;
+  if not public.reserve_provider_call('Tavily') then raise exception 'Quotas mixed'; end if;
   select jsonb_agg(jsonb_build_object('criterion', name, 'rating', 3, 'evidence', 'note'))
     into reasons from unnest(array['service_fit','requirement_evidence','buying_signals',
       'company_suitability','decision_maker_access','delivery_feasibility','repeat_business']) as name;
@@ -48,6 +66,7 @@ begin
   exception when insufficient_privilege then null;
   end;
   perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+  if exists(select from public.provider_usage) then raise exception 'Usage leaked'; end if;
   if public.approve_draft(draft) then raise exception 'Foreign approval'; end if;
   if exists(select from public.leads where id=prospect)
     or exists(select from public.outreach_drafts where lead_id=prospect)

@@ -1,10 +1,13 @@
-// Keep the original URL for review. Ignore fragments only for duplicate detection.
+// Keep the original URL for review. Ignore tracking tags and fragments for duplicate detection.
 export function sourceKey(value: string) {
   if (value.length > 2048 || !/^https?:\/\//i.test(value) || /[\s\\]/.test(value)) return null;
   try {
     const url = new URL(value);
     if (url.username || url.password) return null;
     url.hash = "";
+    for (const name of [...url.searchParams.keys()]) {
+      if (/^(utm_.+|gclid|fbclid|msclkid)$/i.test(name)) url.searchParams.delete(name);
+    }
     return url.href;
   } catch {
     return null;

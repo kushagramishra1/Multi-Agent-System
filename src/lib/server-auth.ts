@@ -41,3 +41,11 @@ export async function verifyBearerUser(request: Request): Promise<AuthResult> {
     return { error: "Could not verify your Supabase session. Try again shortly.", status: 502 };
   }
 }
+
+export async function reserveCall(db: SupabaseClient, provider: string) {
+  const { data, error } = await db.rpc("reserve_provider_call", { provider_name: provider })
+    .abortSignal(AbortSignal.timeout(8000));
+  if (error) return Response.json({ error: "Could not check provider quota. Verify database migrations." }, { status: 503 });
+  if (data !== true) return Response.json({ error: "Daily provider limit reached. Try again tomorrow (UTC)." }, { status: 429 });
+  return null;
+}

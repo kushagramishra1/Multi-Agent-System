@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { generateJson, providers, searchWeb } from "../src/lib/providers.mts";
+import { validateReview } from "../src/lib/review.mts";
+
+test("Tavily basic search keeps evidence and removes unsafe or tracking duplicates", async (t) => {
+  process.env.TAVILY_API_KEY = "test-search";
+  process.env.BRAVE_SEARCH_API_KEY = "unused";
+  const row = { title: "Title", content: "Evidence", url: "https://example.org/a" };
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "https://api.tavily.com/search");
+    assert.equal(init.headers.Authorization, "Bearer test-search");
+    const body = JSON.parse(init.body);
+    assert.equal(body.search_depth, "basic");
+    assert.equal(body.country, "india");
+    return Response.json({ results: [row, { ...row, url: row.url + "?utm_medium=x#top" },
+      { ...row, url: "javascript:void(0)" }, null] });
+  });
+  assert.equal(providers().search, "Tavily");
+  assert.deepEqual(await searchWeb({ query: "test", countryCode: "IN" }, "India"),
+    [{ title: row.title, url: row.url, snippet: row.content, pageAge: null }]);
+});
+
+test("Gemini uses a server key, rejects incomplete responses and never retries through OpenAI", async (t) => {
+  process.env.GEMINI_API_KEY = "test-model";
+  process.env.OPENAI_API_KEY = "unused";
+  const responses = [
+    Response.json({ choices: [{ finish_reason: "stop", message: { content: '{"ok":true}' } }] }),
+    Response.json({ choices: [{ finish_reason: "length", message: { content: "{}" } }] }),
+    new Response(null, { status: 429 }),
+  ];
+  const calls = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(new URL(url).hostname, "generativelanguage.googleapis.com");
+    assert.equal(init.headers.Authorization, "Bearer test-model");
+    return responses.shift();
+  });
+  assert.equal(providers().ai, "Gemini");
+  assert.deepEqual(await generateJson("JSON", {}), { ok: true });
+  await assert.rejects(generateJson("JSON", {}), { status: 502 });
+  await assert.rejects(generateJson("JSON", {}), { status: 429 });
+  assert.equal(calls.mock.callCount(), 3);
+});
+
+test("review requires unique known criteria and exact snippet quotes", () => {
+  const source = "Seeking a development partner";
+  const rating = { criterion: "buying_signals", rating: 3, evidence: source };
+  const review = { summary: "Summary", hypothesis: "Possible fit", nextAction: "Check source", ratings: [rating] };
+  assert.equal(validateReview(review, source).ratings.buying_signals, 3);
+  for (const ratings of [[rating, rating], [null], [{ ...rating, rating: 5 }],
+    [{ ...rating, criterion: "unknown" }], [{ ...rating, evidence: "Funded project" }]]) {
+    assert.equal(validateReview({ ...review, ratings }, source), null);
+  }
+});

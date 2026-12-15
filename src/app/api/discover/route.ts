@@ -1,24 +1,18 @@
-import { sourceKey } from "@/lib/evidence.mts";
+import { providers, searchWeb, providerFailure } from "@/lib/providers.mts";
 import { NextResponse } from "next/server";
 import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
 import { markets, services } from "@/lib/services";
-import { verifyBearerUser } from "@/lib/server-auth";
+import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
 
-type BraveResult = {
-  title?: string;
-  url?: string;
-  description?: string;
-  page_age?: string;
-};
 
 export async function POST(request: Request) {
   const auth = await verifyBearerUser(request);
-  if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  if (!("db" in auth)) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-  const apiKey = process.env.BRAVE_SEARCH_API_KEY;
-  if (!apiKey) {
+  const provider = providers().search;
+  if (!provider) {
     return NextResponse.json(
-      { error: "Discovery is unavailable: configure BRAVE_SEARCH_API_KEY to search public web sources." },
+      { error: "Discovery is unavailable: configure Tavily or Brave to search public web sources." },
       { status: 503 },
     );
   }
@@ -47,44 +41,12 @@ export async function POST(request: Request) {
   const search = buildDiscoverySearch(query, market, service);
   if (!search) return NextResponse.json({ error: "The search criteria are invalid." }, { status: 400 });
 
-  const url = new URL("https://api.search.brave.com/res/v1/web/search");
-  url.searchParams.set("q", search.query);
-  url.searchParams.set("count", "10");
-  if (search.countryCode) url.searchParams.set("country", search.countryCode);
-
   try {
-    const response = await fetch(url, {
-      headers: { "X-Subscription-Token": apiKey, Accept: "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: `Web discovery provider returned HTTP ${response.status}. Check the Brave API account and key.` },
-        { status: 502 },
-      );
-    }
-
-    const payload: { web?: { results?: BraveResult[] } } = await response.json();
-    const results = [];
-    const seen = new Set<string>();
-    for (const result of payload.web?.results ?? []) {
-      if (typeof result?.title !== "string" || !result.title.trim() || result.title.length > 500 ||
-          typeof result.description !== "string" || !result.description.trim() || result.description.length > 4000 ||
-          typeof result.url !== "string") continue;
-      const key = sourceKey(result.url);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      results.push({
-        title: result.title,
-        url: result.url,
-        snippet: result.description,
-        pageAge: typeof result.page_age === "string" ? result.page_age : null,
-      });
-    }
-
+    const limit = await reserveCall(auth.db, provider);
+    if (limit) return limit;
+    const results = await searchWeb(search, market);
     return NextResponse.json({ results, discoveredAt: new Date().toISOString() });
-  } catch {
-    return NextResponse.json({ error: "Web discovery failed. Try again shortly." }, { status: 502 });
+  } catch (error) {
+    return providerFailure(error);
   }
 }
