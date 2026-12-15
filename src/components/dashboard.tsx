@@ -1,7 +1,8 @@
 "use client";
 
 import { outreachReady } from "@/lib/agents.mts";
-import { Operations } from "./operations";
+import {Crm,type View} from "./crm";
+import { Operations,type Entry } from "./operations";
 import { qualificationCriteria, qualificationScoreFor } from "@/lib/qualification.mts";
 import { sourceKey, sourceMentionsCompany } from "@/lib/evidence.mts";
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -25,7 +26,7 @@ type LeadStatus =
 
 type Intelligence = Partial<Awaited<ReturnType<typeof import("@/lib/agents.mts").qualifyOpportunity>>["intel"]>;
 
-type Lead = {
+export type Lead = {
   id: string;
   workspace_id: string;
   company_name: string;
@@ -58,7 +59,7 @@ type DiscoveryResult = {
   pageAge: string | null;
 };
 
-type Draft = {
+export type Draft = {
   id: string;
   lead_id: string;
   subject: string;
@@ -211,7 +212,14 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [loadError, setLoadError] = useState("");
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState("");
-  const [view, setView] = useState<"overview" | "leads" | "outreach">("overview");
+  const [view,setView]=useState<View>("opportunities");
+  const [handoff,setHandoff]=useState("");
+  const [events,setEvents]=useState<Entry[]>([]);
+  const [activity,setActivity]=useState<{id:string;kind:string}|null>(null);
+  function refresh(){setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}
+  function openDraft(lead:Lead){
+    setSelectedLead(lead);setFormat("Email");setDraftSubject("");setDraftBody("");setDraftError("");setDraftSaved(false)
+  }
   const [topic, setQuery] = useState("");
   const [industry,setIndustry]=useState("");
   const [companyType,setCompanyType]=useState("");
@@ -389,6 +397,11 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
 
   async function updateStatus(lead: Lead, status: LeadStatus) {
     if (!supabase) return;
+    if(["qualified","awaiting_approval"].includes(status)&&!outreachReady(lead.research_facts,lead.lead_score,lead.score_reasons)){
+      setDataError("Complete research, evidence and qualification first. Leads below 60 require further research.");return;
+    }
+    const outcome:Partial<Record<LeadStatus,string>>={contacted:"Sent",reply_received:"Reply",meeting_scheduled:"Meeting",proposal_submitted:"Proposal",negotiation:"Negotiation",won:"Won",lost:"Lost"};
+    if(outcome[status]){setActivity({id:lead.id,kind:outcome[status]!});return;}
     if (lead.lead_score === null && !["discovered", "under_research", "lost"].includes(status)) {
       setDataError("Score this lead against the source before advancing its stage.");
       return;
@@ -405,6 +418,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   }
 
   function openQualification(lead: Lead) {
+    if(!lead.research_facts&&["discovered","under_research","qualified","awaiting_approval"].includes(lead.status))setView("research");
     setSuggestion(null);
     setReviewIntel(lead.intelligence??{});
     const reasons = lead.score_reasons ?? [];
@@ -430,12 +444,16 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       const response = await fetch("/api/agents", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
-        body: JSON.stringify({ task: "review", leadId: qualifyingLead.id }),
+        body: JSON.stringify({ task: view==="research"?"research":view==="qualification"?"qualify":"review", leadId: qualifyingLead.id }),
       });
       setUsageRefresh(value => value + 1);
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Analysis unavailable.");
-      setSuggestion(payload);
+      if(view==="research"){
+        setReviewIntel(payload.intelligence);
+        setFacts(payload.summary);
+        setHypothesis(payload.hypothesis);
+      }else setSuggestion(payload);
     } catch (error) {
       setQualificationError(messageFrom(error));
     } finally {
@@ -446,6 +464,14 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   async function saveQualification(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || analysing || !qualifyingLead || !workspaceId) return;
+    if(view==="research"){
+      if(!facts.trim()){setQualificationError("Enter the company research summary.");return;}
+      setSavingQualification(true);
+      const {error}=await supabase.from("leads").update({research_facts:facts.trim(),research_hypothesis:hypothesis.trim()||null,intelligence:reviewIntel,status:"under_research",lead_score:null,score_reasons:[],next_action:"Review qualification and service fit",updated_at:new Date().toISOString()}).eq("id",qualifyingLead.id).eq("workspace_id",workspaceId).in("status",["discovered","under_research","qualified","awaiting_approval"]).select("id").single();
+      setSavingQualification(false);
+      if(error){setQualificationError("Cannot replace research for this stage. Refresh and check the pipeline.");return}
+      setQualifyingLead(null);setView("qualification");setHandoff(qualifyingLead.company_name+" research saved. Review the score and supporting evidence next.");refresh();return;
+    }
     const reasons = qualificationCriteria.map((item) => ({
       criterion: item.id,
       rating: qualificationRatings[item.id] ?? 0,
@@ -465,12 +491,14 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       setQualificationError("Add a practical next action based on the reviewed evidence.");
       return;
     }
+    const stage = outreachReady(facts,qualificationScore,reasons)?"qualified":"under_research";
+    const changeStage=["qualified","under_research","discovered"].includes(qualifyingLead.status)?{status:stage as LeadStatus}:{};
     setSavingQualification(true);
     setQualificationError("");
     const { error } = await supabase
       .from("leads")
       .update({
-        intelligence: reviewIntel, research_facts: facts.trim() || null, research_hypothesis: hypothesis.trim() || null, lead_score: qualificationScore,
+        ...changeStage,intelligence: reviewIntel, research_facts: facts.trim() || null, research_hypothesis: hypothesis.trim() || null, lead_score: qualificationScore,
         score_reasons: reasons,
         next_action: qualificationAction.trim(),
         updated_at: new Date().toISOString(),
@@ -485,10 +513,12 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
     }
     setLeads((current) => current.map((lead) =>
       lead.id === qualifyingLead.id
-        ? { ...lead, intelligence:reviewIntel, research_facts: facts.trim() || null, research_hypothesis: hypothesis.trim() || null, lead_score: qualificationScore, score_reasons: reasons, next_action: qualificationAction.trim() }
+        ? { ...lead,...changeStage, intelligence:reviewIntel, research_facts: facts.trim() || null, research_hypothesis: hypothesis.trim() || null, lead_score: qualificationScore, score_reasons: reasons, next_action: qualificationAction.trim() }
         : lead,
     ));
     setQualifyingLead(null);
+    setView(stage==="qualified"?"development":"research");
+    setHandoff(stage==="qualified"?qualifyingLead.company_name+" qualified at "+qualificationScore+"/100. Prepare a draft for founder approval.":qualifyingLead.company_name+" needs further research. Check the requirement evidence, service fit and score.");
   }
 
   async function generateDraft() {
@@ -543,7 +573,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       return;
     }
     setDrafts((current) => [data as Draft, ...current]);
-    setDraftSaved(true);
+    setDraftSaved(true);setHandoff("");setView("outreach");
     setSelectedLead(null);
   }
 
@@ -559,53 +589,25 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       return;
     }
     setDrafts(current => current.map(item => item.id === draft.id ? { ...item, status: "approved" } : item));
+    setDraftSaved(false);setHandoff("Approved. Send the approved version externally, record the send and schedule a follow-up.");
   }
 
-  const currentTitle = view === "overview" ? "Growth overview" : view === "leads" ? "Lead pipeline" : "Outreach drafts";
-
   return (
-    <div className="app-shell" id="overview">
-      <aside className="sidebar">
-        <a className="brand" href="#overview" onClick={() => setView("overview")} aria-label="Kryntel home">
-          <span className="brand-mark">K</span>
-          <span>KRYNTEL<span className="brand-dot">.</span><small>GROWTH DESK</small></span>
-        </a>
-        <div className="workspace-switch"><span className="workspace-avatar">K</span><span><b>{user ? "Your workspace" : "Workspace preview"}</b><small>{user?.email ?? "Sign in to save records"}</small></span><Icon name="chevron" size={16} /></div>
-        <p className="nav-caption">WORKSPACE</p>
-        <nav className="side-nav" aria-label="Main navigation">
-          <button className={view === "overview" ? "nav-item active" : "nav-item"} onClick={() => setView("overview")}><Icon name="grid" /> Overview</button>
-          <button className={view === "leads" ? "nav-item active" : "nav-item"} onClick={() => setView("leads")}><Icon name="users" /> Lead pipeline<span className="nav-count">{user ? leads.length : "—"}</span></button>
-          <button className={view === "outreach" ? "nav-item active" : "nav-item"} onClick={() => setView("outreach")}><Icon name="mail" /> Outreach drafts<span className="nav-count">{user ? drafts.length : "—"}</span></button>
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="source-note"><span className="status-dot" /> Evidence first <p>Every saved lead keeps its public source and discovery date.</p></div>
-          {user ? <button className="signout-button" onClick={signOut}>Sign out</button> : <button className="signout-button" onClick={() => setAuthOpen(true)}>Sign in</button>}
-        </div>
-      </aside>
-
-      <main className="main-content">
-        <header className="topbar">
-          <div className="breadcrumbs">Kryntel <span>/</span> {view === "overview" ? "Workspace" : view === "leads" ? "Pipeline" : "Outreach"}</div>
-          <div className="topbar-right">
-            <span className="live-indicator"><i /> Human-reviewed workflow</span>
-            {user ? <button className="user-chip" aria-label="Sign out" onClick={signOut}><span className="user-avatar">{user.email?.slice(0, 1).toUpperCase() ?? "U"}</span>{user.email}</button> : authLoading ? <span className="live-indicator">Checking session…</span> : <button className="button button-outline button-small" onClick={() => setAuthOpen(true)}>Sign in</button>}
-          </div>
-        </header>
-
-        <div className="page-wrap">
-          <section className="page-heading">
-            <div><p className="eyebrow">{view === "overview" ? "BUSINESS DEVELOPMENT" : "YOUR WORKSPACE"}</p><h1>{currentTitle}<span className="heading-period">.</span></h1><p className="page-subtitle">{view === "overview" ? "Find real signals, keep the evidence close, and build conversations worth having." : view === "leads" ? "Review evidence and move genuine prospects through your pipeline." : "Personalised drafts for a person to review. Nothing is sent from this workspace."}</p></div>
-            <div className="heading-actions">{!user && <button className="button button-primary" onClick={() => setAuthOpen(true)}>Connect workspace <Icon name="arrow" size={15} /></button>}</div>
-          </section>
-
+    <>
+    <Crm view={view} go={v=>{setView(v);setHandoff("");setDraftSaved(false);setDataError("");setActivity(null)}} leads={leads} drafts={drafts} events={events} workspace={workspaceId} email={user?.email} loading={dataLoading||authLoading}
+      refresh={refresh} auth={()=>user?signOut():setAuthOpen(true)} review={openQualification} draft={openDraft}
+      activity={(id,kind)=>setActivity({id,kind})}
+      alerts={<>
           {!supabase && <div className="notice notice-warn"><strong>Workspace credentials are not configured.</strong> Sign-in, discovery, CRM persistence, and drafts are unavailable until Supabase URL and publishable key are set. Search and AI require separate server keys.</div>}
+          {handoff&&!draftSaved&&<div className="notice notice-success" role="status">{handoff}</div>}
           {draftSaved && <div className="notice notice-success" role="status">Draft saved. It has not been sent.</div>}
           {loadError && <div className="notice notice-error" role="alert">
             {loadError} <button className="button button-outline" onClick={() => setLoadAttempt(n => n + 1)}>Retry workspace</button>
           </div>}
           {dataError && <div className="notice notice-error" role="alert">{dataError}</div>}
 
-          {view === "overview" && (
+      </>}>
+          {view === "reports" && (
             <section className="metrics-grid" aria-label="Workspace metrics">
               <MetricCard label="Saved prospects" value={user && workspaceId && !dataLoading ? String(leads.length) : "—"} note={user ? "Source-backed records" : "Sign in to view"} accent="mint" />
               <MetricCard label="Qualified" value={user && workspaceId && !dataLoading ? String(qualifiedCount) : "—"} note="Moved by your team" accent="lavender" />
@@ -614,10 +616,10 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
-          {workspaceId && userId && view === "overview" &&
+          {workspaceId && userId && view === "reports" &&
             <UsageSummary userId={userId} refresh={usageRefresh} providers={providers} />}
 
-          {(view === "overview" || view === "leads") && (
+          {view === "discovery" && (
             <section className="discovery-card">
               <div className="section-heading discovery-heading">
                 <div><div className="section-icon"><Icon name="search" /></div><div><h2>Discover opportunities</h2><p>Search public web pages for a real, reviewable signal.</p></div></div>
@@ -648,12 +650,12 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
-          {workspaceId && userId && view !== "outreach" && <Operations key={workspaceId} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
+          {workspaceId && userId && <Operations view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
 
-          {(view === "overview" || view === "leads") && (
+          {view === "leads" && (
             <section className="panel pipeline-panel">
               <div className="section-heading pipeline-heading">
-                <div><div className="section-icon section-icon-blue"><Icon name="users" /></div><div><h2>{view === "overview" ? "Your pipeline" : "Lead pipeline"}</h2><p>Only saved records from your workspace are shown.</p></div></div>
+                <div><div className="section-icon section-icon-blue"><Icon name="users" /></div><div><h2>Company stages</h2><p>Only saved records from your workspace are shown.</p></div></div>
                 <div className="table-actions"><label className="filter-label" htmlFor="status-filter">Status</label><select id="status-filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | LeadStatus)}><option value="all">All statuses</option>{stages.map((stage) => <option value={stage.value} key={stage.value}>{stage.label}</option>)}</select></div>
               </div>
               {workspaceId && leads.length > 0 && <div className="pipeline-filters">
@@ -664,19 +666,18 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                 <label className="field">Score band<select value={band} onChange={e=>setBand(e.target.value)}>{["All scores","High","Medium","Low","Not relevant","Unscored"].map(b=><option key={b}>{b}</option>)}</select></label>
 
               </div>}
-              {!user ? <EmptyState title="Your CRM starts with real evidence" text="Sign in to save reviewed search results. The pipeline is empty until you add source-backed prospects." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading workspace records…</div> : loadError ? <div className="empty-inline">Pipeline unavailable</div> : filteredLeads.length === 0 ? <EmptyState title={leads.length ? "No prospects match these filters" : "No prospects saved yet"} text={leads.length ? "Clear the search or adjust your filters." : "Run a public web search above, review the source, then save an opportunity to start your pipeline."} /> : <div className="lead-list">{filteredLeads.slice(0, view === "overview" ? 5 : undefined).map((lead) => <LeadRow key={lead.id} lead={lead} onStatus={updateStatus} onDraft={() => { setSelectedLead(lead); setDraftSubject(""); setDraftBody(""); setDraftError(""); setDraftSaved(false); }} onQualify={() => openQualification(lead)} />)}</div>}
-              {view === "overview" && user && filteredLeads.length > 5 && <button className="view-all" onClick={() => setView("leads")}>View all {filteredLeads.length} records <Icon name="arrow" size={14} /></button>}
+              {!user ? <EmptyState title="Your CRM starts with real evidence" text="Sign in to save reviewed search results. The pipeline is empty until you add source-backed prospects." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading workspace records…</div> : loadError ? <div className="empty-inline">Pipeline unavailable</div> : filteredLeads.length === 0 ? <EmptyState title={leads.length ? "No prospects match these filters" : "No prospects saved yet"} text={leads.length ? "Clear the search or adjust your filters." : "Run a public web search above, review the source, then save an opportunity to start your pipeline."} /> : <div className="lead-list">{filteredLeads.map((lead) => <LeadRow key={lead.id} lead={lead} onStatus={updateStatus} onDraft={() => { setSelectedLead(lead); setDraftSubject(""); setDraftBody(""); setDraftError(""); setDraftSaved(false); }} onQualify={() => openQualification(lead)} />)}</div>}
             </section>
           )}
 
           {view === "outreach" && (
             <section className="panel pipeline-panel">
               <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Outreach drafts</h2><p>All drafts require human review. External sending is not enabled.</p></div></div></div>
-              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 ? <EmptyState title="No drafts yet" text="Open a saved prospect and use “Draft message” to create a source-grounded email for review." action={() => setView("leads")} actionLabel="Open pipeline" /> : <div className="draft-list">{drafts.map((draft) => {
+              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 ? <EmptyState title="No drafts yet" text="Open a saved prospect and use “Draft message” to create a source-grounded email for review." action={() => setView("discovery")} actionLabel="Open pipeline" /> : <div className="draft-list">{drafts.map((draft) => {
                 const linkedLead = leads.find((lead) => lead.id === draft.lead_id);
                 const eligible=linkedLead && outreachReady(linkedLead.research_facts,linkedLead.lead_score,linkedLead.score_reasons) && !["won","lost"].includes(linkedLead.status);
                 return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p><p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
-                  {eligible && draft.status === "approved" && <div className="draft-actions"><a className="button button-outline" href={"mailto:?subject="+encodeURIComponent(draft.subject)+"&body="+encodeURIComponent(draft.body)}>Open in email app</a><span>Verify the recipient, send manually, then log Sent in Activity.</span></div>}
+                  {eligible && draft.status === "approved" && <div className="draft-actions"><a className="button button-outline" href={"mailto:?subject="+encodeURIComponent(draft.subject)+"&body="+encodeURIComponent(draft.body)}>Open in email app</a><button className="button button-primary" onClick={()=>setActivity({id:draft.lead_id,kind:"Sent"})}>Record send</button><span>Verify the recipient, send manually, then log Sent in Activity.</span></div>}
                   {!eligible && <p>Complete research and qualification for an open opportunity to enable outreach.</p>}
                   {eligible && linkedLead && draft.status === "draft" && <div className="draft-actions">
                     <button className="button button-outline" onClick={() => {
@@ -693,10 +694,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
-          <footer className="page-footer"><span>KRYNTEL<span className="brand-dot">.</span> GROWTH DESK</span><span>Evidence before outreach · Human approval required</span></footer>
-        </div>
-      </main>
-
+    </Crm>
       {authOpen && <AuthDialog initialMessage={authMessage} onClose={() => { setAuthOpen(false); setAuthMessage(""); }} />}
 
       {selectedLead && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { if (!generatingDraft && !savingDraft) setSelectedLead(null); } }}><section className="modal draft-modal" role="dialog" aria-modal="true" aria-labelledby="draft-title"><button className="modal-close" disabled={generatingDraft || savingDraft} onClick={() => setSelectedLead(null)} aria-label="Close">×</button><p className="eyebrow">HUMAN-REVIEWED OUTREACH</p><h2 id="draft-title">Prepare outreach</h2><p className="modal-subtitle">For {selectedLead.company_name} · based on this <a href={sourceKey(selectedLead.source_url) ? selectedLead.source_url : undefined} target="_blank" rel="noreferrer">public source</a>.</p>{!sourceMentionsCompany(selectedLead.company_name,selectedLead.source_title,selectedLead.source_snippet,selectedLead.source_url) && <p className="notice notice-warn">Check the recipient. The source from {hostFromUrl(selectedLead.source_url)} does not mention {selectedLead.company_name} by name. Verify the company before using this draft.</p>}<div className="draft-evidence"><b>Source evidence</b><p>{selectedLead.source_snippet}</p></div><label className="field">Format<select value={format} onChange={e=>setFormat(e.target.value)}>{["Email","LinkedIn message","Follow-up","Proposal outline","Discovery call talking points"].map(f=><option key={f}>{f}</option>)}</select></label><div className="draft-actions"><button className="button button-outline" onClick={generateDraft} disabled={!providers.ai || generatingDraft || savingDraft}>{generatingDraft ? <><span className="spinner" /> Generating</> : "Generate with AI"}</button><span>{providers.ai ? "Company and public source evidence go to " + providers.ai + ". Verify every claim." : "AI unavailable. Write a draft manually."}</span></div>{draftError && <div className="inline-error" role="alert">{draftError}</div>}
@@ -706,13 +704,13 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           setDraftError("");
         }}>Use a basic email template without AI</button>}<label className="field draft-edit-field"><span>Subject</span><input disabled={generatingDraft || savingDraft} value={draftSubject} onChange={(event) => setDraftSubject(event.target.value)} placeholder="Generate a draft or write your own" maxLength={250} /></label><label className="field draft-edit-field"><span>Message</span><textarea rows={7} disabled={generatingDraft || savingDraft} value={draftBody} onChange={(event) => setDraftBody(event.target.value)} placeholder="Write or edit a personalised introduction grounded in the source evidence." maxLength={5000} /></label><div className="draft-modal-footer"><span>Draft only · no sending integration</span><button className="button button-primary" onClick={saveDraft} disabled={generatingDraft || savingDraft || !draftSubject.trim() || !draftBody.trim() || !workspaceId}>Save draft</button></div></section></div>}
 
-      {qualifyingLead && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (!analysing && !savingQualification && event.target === event.currentTarget) setQualifyingLead(null); }}><section className="modal qualification-modal" role="dialog" aria-modal="true" aria-labelledby="qualification-title"><button className="modal-close" disabled={analysing || savingQualification} onClick={() => setQualifyingLead(null)} aria-label="Close">×</button><p className="eyebrow">EVIDENCE-BASED QUALIFICATION</p><h2 id="qualification-title">Score {qualifyingLead.company_name}</h2><p className="modal-subtitle">Research the company first. Rate each criterion from 0 (no evidence) to 4 (explicit in source). Every positive rating needs a source note. <a href={sourceKey(qualifyingLead.source_url) ? qualifyingLead.source_url : undefined} target="_blank" rel="noreferrer">Review the source ↗</a></p><div className="qualification-score"><span>Current rubric score</span><strong>{qualificationScore}<small> / 100</small></strong></div><form onSubmit={saveQualification}>
+      {qualifyingLead && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (!analysing && !savingQualification && event.target === event.currentTarget) setQualifyingLead(null); }}><section className="modal qualification-modal" role="dialog" aria-modal="true" aria-labelledby="qualification-title"><button className="modal-close" disabled={analysing || savingQualification} onClick={() => setQualifyingLead(null)} aria-label="Close">×</button><p className="eyebrow">{view==="research"?"COMPANY RESEARCH":"EVIDENCE-BASED QUALIFICATION"}</p><h2 id="qualification-title">{view==="research"?"Research":"Score"} {qualifyingLead.company_name}</h2><p className="modal-subtitle">{view==="research"?"Review the evidence and separate facts from hypotheses. Saving research resets prior ratings.":"Rate each criterion from 0 to 4 and cite evidence for every positive rating."} <a href={sourceKey(qualifyingLead.source_url) ? qualifyingLead.source_url : undefined} target="_blank" rel="noreferrer">Review the source ↗</a></p>{view!=="research"&&<div className="qualification-score"><span>Current rubric score</span><strong>{qualificationScore}<small> / 100</small></strong></div>}<form onSubmit={saveQualification}>
         <div className="draft-evidence"><b>Source excerpt</b><p>{qualifyingLead.source_snippet}</p></div>
         {providers.ai && <div className="draft-actions">
           <button type="button" className="button button-outline" disabled={analysing || savingQualification} onClick={suggestReview}>
-            {analysing ? "Analysing..." : "Run research and qualification"}
+            {analysing ? "Analysing..." : view==="research"?"Research company":view==="qualification"?"Qualify opportunity":"Run research and qualification"}
           </button>
-          <span>Searches for company evidence and shares public excerpts with {providers.ai}. Review suggestions before saving.</span>
+          <span>Shares public evidence with {providers.ai}. Review suggestions before saving.</span>
         </div>}
         {suggestion && <section className="draft-evidence">
           <b>AI suggestions for {qualifyingLead.service} &middot; verify against the source</b>
@@ -748,13 +746,16 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
         <label className="field draft-edit-field">Opportunity hypothesis · unverified
           <textarea maxLength={1000} value={hypothesis} onChange={event => setHypothesis(event.target.value)} />
         </label>
+        {view==="research"?<>
+          {qualificationError&&<p role="alert" className="inline-error">{qualificationError}</p>}
+          <button className="button button-primary" disabled={savingQualification||analysing}>Save research and continue to qualification</button></>:<>
         <section className="draft-evidence"><b>3. Qualification and opportunity</b>
           <p>Service recommendation: {(suggestion?.intelligence??reviewIntel).recommended || "Pending evidence"}</p>
           <p>Contact: {(suggestion?.intelligence??reviewIntel).target || "Identify the decision-maker"}</p>
           <p>Follow-up: {(suggestion?.intelligence??reviewIntel).followUp || "Review the next action"}</p>
         </section>
-        <div className="criteria-list">{qualificationCriteria.map((item) => <div className="criterion" key={item.id}><label htmlFor={`rating-${item.id}`}>{item.label}</label><select id={`rating-${item.id}`} value={qualificationRatings[item.id] ?? 0} onChange={(event) => setQualificationRatings((current) => ({ ...current, [item.id]: Number(event.target.value) }))}><option value={0}>0 · No evidence</option><option value={1}>1 · Weak signal</option><option value={2}>2 · Partial evidence</option><option value={3}>3 · Strong evidence</option><option value={4}>4 · Explicit requirement</option></select>{(qualificationRatings[item.id] ?? 0) > 0 && <input aria-label={`${item.label} source evidence`} value={qualificationEvidence[item.id] ?? ""} onChange={(event) => setQualificationEvidence((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Evidence note from the linked source" maxLength={500} required />}</div>)}</div><label className="field qualification-next"><span>Recommended next action</span><input value={qualificationAction} onChange={(event) => setQualificationAction(event.target.value)} placeholder="e.g. Review project details and identify the appropriate contact" maxLength={500} required /></label>{qualificationError && <div className="inline-error" role="alert">{qualificationError}</div>}<div className="qualification-modal-footer"><p>Equal-weight rubric · score is calculated from your ratings, not AI-generated.</p><button className="button button-primary" disabled={analysing || savingQualification}>{savingQualification ? "Saving…" : "Save qualification"}</button></div></form></section></div>}
-    </div>
+        <div className="criteria-list">{qualificationCriteria.map((item) => <div className="criterion" key={item.id}><label htmlFor={`rating-${item.id}`}>{item.label}</label><select id={`rating-${item.id}`} value={qualificationRatings[item.id] ?? 0} onChange={(event) => setQualificationRatings((current) => ({ ...current, [item.id]: Number(event.target.value) }))}><option value={0}>0 · No evidence</option><option value={1}>1 · Weak signal</option><option value={2}>2 · Partial evidence</option><option value={3}>3 · Strong evidence</option><option value={4}>4 · Explicit requirement</option></select>{(qualificationRatings[item.id] ?? 0) > 0 && <input aria-label={`${item.label} source evidence`} value={qualificationEvidence[item.id] ?? ""} onChange={(event) => setQualificationEvidence((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Evidence note from the linked source" maxLength={500} required />}</div>)}</div><label className="field qualification-next"><span>Recommended next action</span><input value={qualificationAction} onChange={(event) => setQualificationAction(event.target.value)} placeholder="e.g. Review project details and identify the appropriate contact" maxLength={500} required /></label>{qualificationError && <div className="inline-error" role="alert">{qualificationError}</div>}<div className="qualification-modal-footer"><p>Equal-weight rubric · score is calculated from your ratings, not AI-generated.</p><button className="button button-primary" disabled={analysing || savingQualification}>{savingQualification ? "Saving…" : "Save qualification"}</button></div></>}</form></section></div>}
+    </>
   );
 }
 

@@ -51,7 +51,7 @@ Tavily and Gemini take precedence when configured. Missing keys select the corre
 
 Supabase setup:
 
-1. On a new project, apply all six files in `supabase/migrations/` in filename order, ending with `20261215020000_agent_handoffs.sql`. Configure the worker as described in OPERATIONS.md. On an existing project, apply only pending migrations.
+1. On a new project, apply all seven files in `supabase/migrations/` in filename order, ending with `20261215030000_bookmarks.sql`. Configure the worker as described in OPERATIONS.md. On an existing project, apply only pending migrations.
 2. Configure Supabase Auth's site URL and redirect allowlist for `http://localhost:3000` and the deployed app URL.
 3. Run `npm run dev` after saving the credentials. Restart an existing server after changing environment variables. Create an account in the app. A database trigger creates a private workspace for each confirmed new user. Invite/team membership administration is not included in this MVP.
 4. Confirm the account and sign in. Workspace tables use row-level security; never disable RLS or add a service-role credential to the browser.

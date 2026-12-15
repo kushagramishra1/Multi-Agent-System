@@ -18,6 +18,11 @@ type Lead = {
   };
 };
 type Props = {
+  view: string;
+  events: Entry[];
+  setEvents: (rows: Entry[]) => void;
+  activity: { id: string; kind: string } | null;
+  close: () => void;
   workspace: string;
   user: string;
   owner: boolean;
@@ -28,7 +33,7 @@ type Props = {
   service: string;
   refresh: () => void;
 };
-type Entry = {
+export type Entry = {
   id: string;
   created_at: string;
   kind: string;
@@ -56,6 +61,11 @@ const kinds = [
   "Expense",
 ];
 export function Operations({
+  view,
+  events,
+  setEvents,
+  activity,
+  close,
   workspace,
   user,
   owner,
@@ -67,12 +77,12 @@ export function Operations({
   refresh,
 }: Props) {
   const db = getSupabaseClient()!;
-  const [events, setEvents] = useState<Entry[]>([]);
+
   const [schedule, setSchedule] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [selected, setSelected] = useState("");
-  const [kind, setKind] = useState("Note");
+  const [selected, setSelected] = useState(activity?.id ?? "");
+  const [kind, setKind] = useState(activity?.kind ?? "Note");
   const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
   const lead = leads.find((l) => l.id === selected) ?? leads[0];
   const intel = lead?.intelligence;
@@ -115,7 +125,7 @@ export function Operations({
     return () => {
       active = false;
     };
-  }, [workspace, db, leads, drafts]);
+  }, [workspace, db, leads, drafts, setEvents]);
   async function execute(action: () => Promise<string>) {
     setBusy(true);
     setMessage("");
@@ -140,258 +150,346 @@ export function Operations({
     service,
   };
   return (
-    <section className="panel operations">
-      <header>
-        <div>
-          <h2>Four-agent workflow</h2>
-          <p>
-            1. Discover a buyer / 2. Research the company / 3. Score the opportunity / 4. Draft for approval. Low scores stay in research.
-          </p>
-        </div>
-        <button
-          className="button button-primary"
-          disabled={busy || !query.trim()}
-          onClick={() =>
-            execute(async () => {
-              const session = (await db.auth.getSession()).data.session;
-              const response = await fetch("/api/agents", {
-                method: "POST",
-                headers: {
-                  Authorization: "Bearer " + session?.access_token,
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify(config),
-              });
-              const data = await response.json();
-              return data.message || data.error;
-            })
-          }
-        >
-          {busy ? "Working…" : "Run agents"}
-        </button>
-      </header>
-      {owner && (
-        <div className="ops-row">
-          <span>
-            {schedule
-              ? "Daily at 03 UTC · " + schedule
-              : "Daily discovery is off. Uses your provider quota."}
-          </span>
+    <div className={activity ? "modal-backdrop" : ""}>
+      <section
+        className={
+          activity ? "modal operations crm-activity" : "panel operations"
+        }
+        hidden={
+          !activity &&
+          !["discovery", "sources", "reports", "leads"].includes(view)
+        }
+      >
+        {activity && (
           <button
-            className="button button-outline"
-            disabled={busy || (!schedule && !query.trim())}
-            onClick={() =>
-              execute(async () => {
-                const { error } = await (schedule
-                  ? db
-                      .from("campaigns")
-                      .update({ enabled: false })
-                      .eq("workspace_id", workspace)
-                  : db.from("campaigns").upsert({ ...config, enabled: true }));
-                if (error) throw Error(error.message);
-                return schedule ? "Schedule paused" : "Daily search enabled";
-              })
-            }
+            type="button"
+            className="modal-close"
+            disabled={busy}
+            onClick={close}
           >
-            {schedule ? "Pause schedule" : "Schedule daily"}
+            ×
           </button>
-        </div>
-      )}
-      {message && (
-        <p role="status" className="notice">
-          {message}
-        </p>
-      )}
-      <details>
-        <summary>
-          Activity & opportunities · {report.due.length} follow-ups due
-        </summary>
-        <div className="ops-grid">
-          <div>
-            <label className="field">
-              Company
-              <select
-                value={lead?.id || ""}
-                onChange={(e) => setSelected(e.target.value)}
-              >
-                {leads.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.company_name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {intel && Object.keys(intel).length > 0 && (
-              <article>
-                <b>Agent findings · verify against sources</b>
-                {Object.entries(intel).map(([key, value]) =>
-                  typeof value === "string" && value ? (
-                    <p key={key}>
-                      <strong>{key}</strong> · {value}
-                    </p>
-                  ) : null,
-                )}
-                {intel.pages?.map((page) => (
-                  <details key={page.url}>
-                    <summary>{sourceKey(page.url) ? new URL(page.url).hostname : "Source"}</summary>
-                    <p>{page.snippet}</p>
-                    {sourceKey(page.url) && (
-                      <a href={page.url} target="_blank" rel="noreferrer">
-                        Open evidence ↗
-                      </a>
-                    )}
-                  </details>
-                ))}
-              </article>
-            )}
-            <form
-              key={lead?.id+"-"+kind}
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const data = new FormData(form);
-                void execute(async () => {
-                  const { error } = await db.rpc("record_event", {
-                    w: workspace,
-                    l: kind === "Expense" ? null : lead?.id,
-                    k: kind,
-                    note: [...data.entries()]
-                      .filter(([key,value])=>value && !["date","amount","draft"].includes(key))
-                      .map(([key,value])=>key==="note"?value:key+" - "+value).join(" | "),
-                    d: data.get("date") || null,
-                    money_inr: data.get("amount") || null,
-                    draft: data.get("draft") || null,
-                  });
-                  if (error) throw Error(error.message);
-                  form.reset();
-                  setKind("Note");
-                  return "Activity recorded";
-                });
-              }}
-            >
-              <label className="field">
-                Record activity
-                <select value={kind} onChange={(e) => setKind(e.target.value)}>
-                  {kinds.map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-              </label>
-              {(kind.startsWith("Contact") || kind==="Project") && <>
-                <label className="field">Permitted public source
-                  <input name="Source" type="url" required pattern="https?://.+" maxLength={700}/>
-                </label>
-                {(kind==="Project"?["Project title","Required skills","Published budget","Proposal approach"]:["Professional name","Role","Business contact"]).map((name,index)=>
-                  <label className="field" key={name}>{name}
-                    <input name={name} required={index===0} maxLength={200} placeholder={index?"Leave empty if unknown":""}/>
-                  </label>)}
-              </>}
-              {kind === "Sent" && (
-                <label className="field">
-                  Approved version sent externally
-                  <select name="draft" required>
-                    <option value="">Choose an approved draft</option>
-                    {drafts
-                      .filter(
-                        (d) =>
-                          d.lead_id === lead?.id && d.status === "approved",
-                      )
-                      .map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.subject} · {d.id.slice(0, 6)}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              )}
-              {["Revenue", "Expense"].includes(kind) && (
-                <label className="field">
-                  Amount in INR
-                  <input
-                    required
-                    type="number"
-                    name="amount"
-                    min="0.01"
-                    step="0.01"
-                  />
-                </label>
-              )}
-              {["Meeting", "Follow-up", "Project"].includes(kind) && (
-                <label className="field">
-                  {kind === "Project"
-                    ? "Published deadline if available"
-                    : "Date"}
-                  <input
-                    name="date"
-                    type="date"
-                    required={kind !== "Project"}
-                  />
-                </label>
-              )}
-              <label className="field">
-                {kind.startsWith("Contact")
-                  ? "Verification method and result"
-                  : kind === "Project"
-                    ? "Project scope and suitability"
-                    : kind === "Expense"
-                      ? "Provider and billing reference"
-                      : "Details or outcome"}
-                <textarea name="note" required maxLength={3000} rows={3} />
-              </label>
+        )}
+        {!activity && view === "discovery" && (
+          <>
+            <header>
+              <div>
+                <h2>Four-agent workflow</h2>
+                <p>
+                  Run all four agents for one new buyer, or schedule this search
+                  daily. Results appear in Opportunities.
+                </p>
+              </div>
               <button
                 className="button button-primary"
-                disabled={busy || (!lead && kind !== "Expense")}
+                disabled={busy || !query.trim()}
+                onClick={() =>
+                  execute(async () => {
+                    const session = (await db.auth.getSession()).data.session;
+                    const response = await fetch("/api/agents", {
+                      method: "POST",
+                      headers: {
+                        Authorization: "Bearer " + session?.access_token,
+                        "Content-Type": "application/json",
+                      },
+                      body: JSON.stringify(config),
+                    });
+                    const data = await response.json();
+                    return data.message || data.error;
+                  })
+                }
               >
-                Save activity
+                {busy ? "Working…" : "Run agents"}
               </button>
-            </form>
-          </div>
-          <div>
-            <h3>Company history</h3>
-            {history.filter(e=>e.kind==="Project").map(e=><p key={e.id}><strong>{!e.due?"Deadline unknown":e.due<new Date().toISOString().slice(0,10)?"Past deadline":"Due "+e.due}</strong> ? {e.detail}</p>)}
-            {!history.length && <p>No recorded events yet.</p>}
-            {history.map((e) => (
-              <p key={e.id}>
-                <b>{e.kind}</b> · {e.created_at.slice(0, 10)} · {e.detail}{" "}
-                {e.due} {e.amount && "₹" + e.amount}
-              </p>
-            ))}
-          </div>
-        </div>
-      </details>
-      <details>
-        <summary>Daily report & validation log</summary>
-        <div className="ops-row">
-          <label>
-            UTC date{" "}
-            <input
-              type="date"
-              value={day}
-              onChange={(e) => setDay(e.target.value)}
-            />
-          </label>
-          <a
-            download={"kryntel-" + day + ".txt"}
-            href={
-              "data:text/plain;charset=utf-8," + encodeURIComponent(report.text)
-            }
-          >
-            Download report ↓
-          </a>
-        </div>
-        <pre>{report.text}</pre>
-      </details>
-      <details>
-        <summary>Agent run history</summary>
-        {events
-          .filter((e) => e.kind === "Agents")
-          .slice(0, 50)
-          .map((e) => (
-            <p key={e.id}>
-              {new Date(e.created_at).toLocaleString()} · {e.detail}
-            </p>
-          ))}
-      </details>
-    </section>
+            </header>
+            {owner && (
+              <div className="ops-row">
+                <span>
+                  {schedule
+                    ? "Daily at 03 UTC · " + schedule
+                    : "Daily discovery is off. Uses your provider quota."}
+                </span>
+                <button
+                  className="button button-outline"
+                  disabled={busy || (!schedule && !query.trim())}
+                  onClick={() =>
+                    execute(async () => {
+                      const { error } = await (schedule
+                        ? db
+                            .from("campaigns")
+                            .update({ enabled: false })
+                            .eq("workspace_id", workspace)
+                        : db
+                            .from("campaigns")
+                            .upsert({ ...config, enabled: true }));
+                      if (error) throw Error(error.message);
+                      return schedule
+                        ? "Schedule paused"
+                        : "Daily search enabled";
+                    })
+                  }
+                >
+                  {schedule ? "Pause schedule" : "Schedule daily"}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        {message && (
+          <p role="status" className="notice">
+            {message}
+          </p>
+        )}
+        {(activity || view === "leads") && (
+          <details open={!!activity}>
+            <summary>
+              Activity & opportunities · {report.due.length} follow-ups due
+            </summary>
+            <div className="ops-grid">
+              <div>
+                <label className="field">
+                  Company
+                  <select
+                    value={lead?.id || ""}
+                    onChange={(e) => setSelected(e.target.value)}
+                  >
+                    {leads.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.company_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {intel && Object.keys(intel).length > 0 && (
+                  <article>
+                    <b>Agent findings · verify against sources</b>
+                    {Object.entries(intel).map(([key, value]) =>
+                      typeof value === "string" && value ? (
+                        <p key={key}>
+                          <strong>{key}</strong> · {value}
+                        </p>
+                      ) : null,
+                    )}
+                    {intel.pages?.map((page) => (
+                      <details key={page.url}>
+                        <summary>
+                          {sourceKey(page.url)
+                            ? new URL(page.url).hostname
+                            : "Source"}
+                        </summary>
+                        <p>{page.snippet}</p>
+                        {sourceKey(page.url) && (
+                          <a href={page.url} target="_blank" rel="noreferrer">
+                            Open evidence ↗
+                          </a>
+                        )}
+                      </details>
+                    ))}
+                  </article>
+                )}
+                <form
+                  key={lead?.id + "-" + kind}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const data = new FormData(form);
+                    void execute(async () => {
+                      const { error } = await db.rpc("record_event", {
+                        w: workspace,
+                        l: kind === "Expense" ? null : lead?.id,
+                        k: kind,
+                        note: [...data.entries()]
+                          .filter(
+                            ([key, value]) =>
+                              value &&
+                              !["date", "amount", "draft"].includes(key),
+                          )
+                          .map(([key, value]) =>
+                            key === "note" ? value : key + " - " + value,
+                          )
+                          .join(" | "),
+                        d: data.get("date") || null,
+                        money_inr: data.get("amount") || null,
+                        draft: data.get("draft") || null,
+                      });
+                      if (error) throw Error(error.message);
+                      form.reset();
+                      setKind("Note");
+                      if (activity) close();
+                      return "Activity recorded";
+                    });
+                  }}
+                >
+                  <label className="field">
+                    Record activity
+                    <select
+                      value={kind}
+                      onChange={(e) => setKind(e.target.value)}
+                    >
+                      {kinds.map((k) => (
+                        <option key={k}>{k}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {(kind.startsWith("Contact") || kind === "Project") && (
+                    <>
+                      <label className="field">
+                        Permitted public source
+                        <input
+                          name="Source"
+                          type="url"
+                          required
+                          pattern="https?://.+"
+                          maxLength={700}
+                        />
+                      </label>
+                      {(kind === "Project"
+                        ? [
+                            "Project title",
+                            "Required skills",
+                            "Published budget",
+                            "Proposal approach",
+                          ]
+                        : ["Professional name", "Role", "Business contact"]
+                      ).map((name, index) => (
+                        <label className="field" key={name}>
+                          {name}
+                          <input
+                            name={name}
+                            required={index === 0}
+                            maxLength={200}
+                            placeholder={index ? "Leave empty if unknown" : ""}
+                          />
+                        </label>
+                      ))}
+                    </>
+                  )}
+                  {kind === "Sent" && (
+                    <label className="field">
+                      Approved version sent externally
+                      <select name="draft" required>
+                        <option value="">Choose an approved draft</option>
+                        {drafts
+                          .filter(
+                            (d) =>
+                              d.lead_id === lead?.id && d.status === "approved",
+                          )
+                          .map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.subject} · {d.id.slice(0, 6)}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  {["Revenue", "Expense"].includes(kind) && (
+                    <label className="field">
+                      Amount in INR
+                      <input
+                        required
+                        type="number"
+                        name="amount"
+                        min="0.01"
+                        step="0.01"
+                      />
+                    </label>
+                  )}
+                  {["Meeting", "Follow-up", "Project"].includes(kind) && (
+                    <label className="field">
+                      {kind === "Project"
+                        ? "Published deadline if available"
+                        : "Date"}
+                      <input
+                        name="date"
+                        type="date"
+                        required={kind !== "Project"}
+                      />
+                    </label>
+                  )}
+                  <label className="field">
+                    {kind.startsWith("Contact")
+                      ? "Verification method and result"
+                      : kind === "Project"
+                        ? "Project scope and suitability"
+                        : kind === "Expense"
+                          ? "Provider and billing reference"
+                          : "Details or outcome"}
+                    <textarea name="note" required maxLength={3000} rows={3} />
+                  </label>
+                  <button
+                    className="button button-primary"
+                    disabled={busy || (!lead && kind !== "Expense")}
+                  >
+                    Save activity
+                  </button>
+                </form>
+              </div>
+              <div>
+                <h3>Company history</h3>
+                {history
+                  .filter((e) => e.kind === "Project")
+                  .map((e) => (
+                    <p key={e.id}>
+                      <strong>
+                        {!e.due
+                          ? "Deadline unknown"
+                          : e.due < new Date().toISOString().slice(0, 10)
+                            ? "Past deadline"
+                            : "Due " + e.due}
+                      </strong>{" "}
+                      ? {e.detail}
+                    </p>
+                  ))}
+                {!history.length && <p>No recorded events yet.</p>}
+                {history.map((e) => (
+                  <p key={e.id}>
+                    <b>{e.kind}</b> · {e.created_at.slice(0, 10)} · {e.detail}{" "}
+                    {e.due} {e.amount && "₹" + e.amount}
+                  </p>
+                ))}
+              </div>
+            </div>
+          </details>
+        )}
+        {!activity && view === "reports" && (
+          <details open>
+            <summary>Daily report & validation log</summary>
+            <div className="ops-row">
+              <label>
+                UTC date{" "}
+                <input
+                  type="date"
+                  value={day}
+                  onChange={(e) => setDay(e.target.value)}
+                />
+              </label>
+              <a
+                download={"kryntel-" + day + ".txt"}
+                href={
+                  "data:text/plain;charset=utf-8," +
+                  encodeURIComponent(report.text)
+                }
+              >
+                Download report ↓
+              </a>
+            </div>
+            <pre>{report.text}</pre>
+          </details>
+        )}
+        {!activity && ["sources", "discovery"].includes(view) && (
+          <details open={view === "sources"}>
+            <summary>Agent run history</summary>
+            {events
+              .filter((e) => e.kind === "Agents")
+              .slice(0, 50)
+              .map((e) => (
+                <p key={e.id}>
+                  {new Date(e.created_at).toLocaleString()} · {e.detail}
+                </p>
+              ))}
+          </details>
+        )}
+      </section>
+    </div>
   );
 }

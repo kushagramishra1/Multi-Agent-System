@@ -15,15 +15,19 @@ Owners approve a saved version. Open approved emails in a mail client, verify re
 
 **Daily report & validation log** exports UTC activity on demand. Current scores update as research changes. Log actual provider, database and hosting invoices as Expense entries in INR. Record payments as Revenue. Daily cash totals reflect entry dates. Provider attempts are counted separately. For conversion analysis compare recorded activity by source with the targets in section 15 of the brief.
 
+## Workspace
+
+Opportunities shows open leads. Use the bookmark icon for a private Saved list across devices. Country filters also include the search market when the address is unknown. These results are labelled in the table. Click a company name for evidence, history and follow-up actions. Export downloads the filtered records as CSV. Contacts shows verification activity and public contact candidates. Follow-ups lists open reminders. A completion entry clears prior reminders for that company.
+
 ## Reviewing saved leads
 
-Choose **Research** on an existing lead, then **Run research and qualification**. Compare each quoted rating and hypothesis with the original pages. Apply the suggestions to the editable form and save. Review a generated draft in **Outreach drafts** or use the envelope to request another format. The drafting agent receives the reviewed summary, hypothesis, criterion evidence, contact role, next action and communication milestones. Positive ratings suggested by AI must match a single source. Human reviewers may also enter source notes manually.
+Open **Lead discovery** to run a search. In **Company research**, choose a prospect and use **Research company**. Save the reviewed facts and hypotheses to open **Lead qualification & opportunity**. Choose **Score** and **Qualify opportunity** to score the saved evidence without another search. Compare each quoted rating and hypothesis with the original pages. Apply the suggestions to the editable form and save. Review a generated draft in **Outreach drafts** or use the envelope to request another format. The drafting agent receives the reviewed summary, hypothesis, criterion evidence, contact role, next action and communication milestones. Positive ratings suggested by AI must match a single source. Human reviewers may also enter source notes manually.
 
 The dashboard, API and database require a nonempty summary, a score of at least 60, service fit of at least 2, and positive requirement evidence before drafting. Closed leads are excluded. Low scores remain available for further research. A saved opportunity can still require founder verification even when its score is high.
 
 ## Deployment
 
-Apply all six migrations in order, ending with 20261215020000_agent_handoffs.sql. Interactive runs use the authenticated Supabase session. Daily runs require the worker credential. Provision a random 32-byte hex value as the server-only CRON_SECRET in Vercel production and local development as appropriate. Bind that same value through a privileged database connection using a parameterized query. Never commit it or expose it in a public variable.
+Apply all seven migrations in order, ending with 20261215030000_bookmarks.sql. Interactive runs use the authenticated Supabase session. Daily runs require the worker credential. Provision a random 32-byte hex value as the server-only CRON_SECRET in Vercel production and local development as appropriate. Bind that same value through a privileged database connection using a parameterized query. Never commit it or expose it in a public variable.
 
 ```sql
 insert into kryntel_private.worker(hash) values (sha256(convert_to($1,'UTF8')));

@@ -118,7 +118,7 @@ export async function POST(request: Request) {
     const { data: lead, error } = await auth.db
       .from("leads")
       .select(
-        "company_name,source_url,source_title,source_snippet,service,description,status",
+        "company_name,source_url,source_title,source_snippet,service,description,status,research_facts,research_hypothesis,intelligence",
       )
       .eq("id", body.leadId)
       .maybeSingle();
@@ -148,21 +148,50 @@ export async function POST(request: Request) {
     };
     try {
       const company = lead.company_name;
-      const research = await researchCompany(
-        {
-          company,
-          source: {
-            url: lead.source_url,
-            title: lead.source_title,
-            snippet: lead.source_snippet,
-          },
-          signal: "",
-          kind: "manual",
-        },
-        "Any market",
-        lead.service,
-        tools,
-      );
+      const saved = body.task === "qualify";
+      if (saved && !lead.research_facts?.trim())
+        return Response.json(
+          { error: "Save company research first." },
+          { status: 409 },
+        );
+      const research = saved
+        ? {
+            summary: lead.research_facts,
+            hypothesis: lead.research_hypothesis || "No hypothesis recorded.",
+            intel: {
+              ...lead.intelligence,
+              pages: lead.intelligence?.pages?.length
+                ? lead.intelligence.pages
+                : [
+                    {
+                      title: lead.source_title,
+                      url: lead.source_url,
+                      snippet: lead.source_snippet,
+                    },
+                  ],
+            },
+          }
+        : await researchCompany(
+            {
+              company,
+              source: {
+                url: lead.source_url,
+                title: lead.source_title,
+                snippet: lead.source_snippet,
+              },
+              signal: "",
+              kind: "manual",
+            },
+            "Any market",
+            lead.service,
+            tools,
+          );
+      if (body.task === "research")
+        return Response.json({
+          summary: research.summary,
+          hypothesis: research.hypothesis,
+          intelligence: research.intel,
+        });
       const opportunity = await qualifyOpportunity(
         company,
         lead.service,
