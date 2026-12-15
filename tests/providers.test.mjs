@@ -82,3 +82,13 @@ test("Gemini accepts fenced JSON, rejects invalid output and distinguishes netwo
   mock.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   await assert.rejects(generateJson("JSON", {}), /Gemini is temporarily unavailable/);
 });
+test("unwrap one Gemini record and reject ambiguous or nested records", async (t) => {
+  process.env.GEMINI_API_KEY = "test";
+  const record = { summary: "Bus operator", hypothesis: "Verify scope" };
+  const outputs = [[record], [], [record, record], [[record]], [null]];
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(outputs.shift()) } }] }));
+  assert.deepEqual(await generateJson("Research", {}), record);
+  for (let i = 0; i < 4; i++)
+    await assert.rejects(generateJson("Research", {}), /malformed JSON/);
+});

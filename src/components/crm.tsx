@@ -15,7 +15,12 @@ import {
   ListChecks,
   Send,
   ChevronRight,
-  Clock3,
+  SlidersHorizontal,
+  LayoutGrid,
+  Rows3,
+  Check,
+  Ellipsis,
+  LogOut,
   RefreshCw,
   Plus,
   Download,
@@ -27,6 +32,7 @@ import {
   Inbox,
   ArrowDownUp,
 } from "lucide-react";
+import { AgentArt } from "./agent-art";
 import type { Lead, Draft } from "./dashboard";
 import type { Entry } from "./operations";
 import { services, markets } from "@/lib/services";
@@ -38,7 +44,7 @@ const screens = {
   opportunities: [
     "Opportunities",
     Target,
-    "Review current requests and check buyer evidence before reaching out.",
+    "Find potential buyers, review the evidence and plan your next conversation.",
   ],
   companies: [
     "Companies",
@@ -102,6 +108,21 @@ const screens = {
   ],
 } as const;
 export type View = keyof typeof screens;
+const accents = ["Ember", "Pine", "Iris"] as const;
+type Appearance = {
+  accent: (typeof accents)[number];
+  compact: boolean;
+  cards: boolean;
+};
+const defaults: Appearance = { accent: "Ember", compact: false, cards: false };
+const quickLinks: View[] = [
+  "opportunities",
+  "companies",
+  "contacts",
+  "leads",
+  "outreach",
+  "followups",
+];
 const groups: [string, View[]][] = [
   [
     "Workspace",
@@ -185,6 +206,46 @@ export function Crm({
     };
   }, []);
   const [menu, setMenu] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [prefs, setPrefs] = useState(defaults);
+  const [memoryOnly, setMemoryOnly] = useState(false);
+  useEffect(() => {
+    const restore = setTimeout(() => {
+      try {
+        const data = JSON.parse(
+          localStorage.getItem("kryntel.appearance") || "null",
+        );
+        if (data && accents.includes(data.accent))
+          setPrefs({
+            accent: data.accent,
+            compact: data.compact === true,
+            cards: data.cards === true,
+          });
+      } catch {
+        setMemoryOnly(true);
+      }
+    }, 0);
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setMenu(false);
+        setSettings(false);
+      }
+    }
+    document.addEventListener("keydown", escape);
+    return () => {
+      clearTimeout(restore);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
+  function change(patch: Partial<Appearance>) {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    try {
+      localStorage.setItem("kryntel.appearance", JSON.stringify(next));
+    } catch {
+      setMemoryOnly(true);
+    }
+  }
   const [adding, setAdding] = useState(false);
   const [profile, setProfile] = useState<Lead | null>(null);
   const [busy, setBusy] = useState(false);
@@ -436,91 +497,217 @@ export function Crm({
         ? "Add follow-up"
         : "Add company";
   return (
-    <div className="crm-shell">
-      {menu && (
+    <div
+      className="crm-shell"
+      data-accent={prefs.accent}
+      data-density={prefs.compact ? "compact" : "regular"}
+      data-layout={prefs.cards ? "cards" : "table"}
+    >
+      {(menu || settings) && (
         <button
-          className="crm-shade"
-          aria-label="Close menu"
-          onClick={() => setMenu(false)}
+          className="flyout-shade"
+          aria-label="Close options"
+          onClick={() => {
+            setSettings(false);
+            setMenu(false);
+          }}
         />
       )}
-      <aside className={"crm-sidebar" + (menu ? " visible" : "")}>
-        <button className="crm-logo" onClick={() => navigate("opportunities")}>
-          <svg width="35" height="35" viewBox="0 0 36 36">
-            <rect width="36" height="36" rx="10" fill="#4567fa" />
-            <path fill="white" d="M8 8h5v20H8zm6 10 9-10h6l-9 10 9 10h-6z" />
-          </svg>
-          <span>
-            kryntel<span>.ai</span>
-          </span>
-        </button>
-        <nav>
-          {groups.map(([heading, items]) => (
-            <section key={heading}>
-              <h2>{heading}</h2>
-              {items.map((v) => {
-                const [name, Icon] = screens[v];
-                return (
-                  <button
-                    key={v}
-                    aria-current={view === v ? "page" : undefined}
-                    onClick={() => navigate(v)}
-                  >
-                    <Icon size={17} />
-                    <span>{name}</span>
-                    {counts[v] != null && workspace && (
-                      <small>{counts[v]}</small>
-                    )}
-                  </button>
-                );
-              })}
-            </section>
-          ))}
-        </nav>
-        <div className="crm-account">
-          <i />
-          <div>
-            <strong>
-              {workspace ? "Team workspace" : "Workspace preview"}
-            </strong>
-            <small title={email}>{email || "Sign in to view your CRM"}</small>
-          </div>
-          <button onClick={auth}>{email ? "Sign out" : "Sign in"}</button>
-        </div>
-      </aside>
-      <main className="crm-main">
-        <header className="crm-bar">
+      <header className="desk-top">
+        <div className="desk-inner">
           <button
-            className="crm-menu"
-            aria-label="Open navigation"
-            onClick={() => setMenu(true)}
+            className="desk-logo"
+            aria-label="Kryntel home"
+            onClick={() => {
+              setSettings(false);
+              navigate("opportunities");
+            }}
           >
-            <Menu size={21} />
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 36 36"
+              width="32"
+              height="32"
+              fill="currentColor"
+            >
+              <path d="M2 4h8v28H2zm12 13L24 4h10L23 17zm0 2h9l11 13H24z" />
+            </svg>
+            <span>
+              Kryntel<span>.ai</span>
+            </span>
           </button>
-          <div>
-            Workspace <ChevronRight size={15} /> <b>{title}</b>
-          </div>
-          <section>
-            {scan && (
-              <span>
-                <Clock3 size={16} />{" "}
-                {lastScan ? "Last scan" : "Latest discovery"}{" "}
-                {new Date(scan).toLocaleString("en-GB", {
-                  timeZone: "Asia/Kolkata",
-                })}{" "}
-                IST
-              </span>
+          <nav className="desk-nav" aria-label="Workspace">
+            {quickLinks.map((v) => (
+              <button
+                key={v}
+                aria-current={view === v ? "page" : undefined}
+                onClick={() => {
+                  setSettings(false);
+                  navigate(v);
+                }}
+              >
+                {screens[v][0]}
+              </button>
+            ))}
+          </nav>
+          <button
+            aria-label="Open navigation"
+            aria-expanded={menu}
+            className="desk-more"
+            onClick={() => {
+              setMenu(!menu);
+              setSettings(false);
+            }}
+          >
+            <Ellipsis className="desktop-dots" size={20} />
+            <Menu className="mobile-bars" size={21} />
+          </button>
+          <div className="desk-actions">
+            {workspace && (
+              <button
+                className="tool"
+                aria-label="Refresh workspace"
+                title="Refresh workspace"
+                onClick={refresh}
+                disabled={loading}
+              >
+                <RefreshCw
+                  size={17}
+                  className={loading ? "animate-spin" : ""}
+                />
+              </button>
             )}
             <button
-              className="button button-outline"
-              disabled={loading}
-              onClick={workspace ? refresh : auth}
+              className="tool"
+              aria-expanded={settings}
+              aria-label="Appearance settings"
+              title="Appearance settings"
+              onClick={() => {
+                setSettings(!settings);
+                setMenu(false);
+              }}
             >
-              <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-              {email ? "Refresh" : "Sign in"}
+              <SlidersHorizontal size={18} />
             </button>
-          </section>
-        </header>
+            {email ? (
+              <button
+                className="desk-avatar"
+                aria-label="Account and navigation"
+                title={email}
+                onClick={() => {
+                  setSettings(false);
+                  setMenu(!menu);
+                }}
+              >
+                {email[0].toUpperCase()}
+              </button>
+            ) : (
+              <button disabled={loading} className="desk-login" onClick={auth}>
+                Sign in
+              </button>
+            )}
+          </div>
+          {menu && (
+            <div className="desk-flyout desk-directory">
+              <nav aria-label="All pages">
+                {groups.map(([name, links]) => (
+                  <section key={name}>
+                    <h2>{name}</h2>
+                    {links.map((v) => {
+                      const [text, Icon] = screens[v];
+                      return (
+                        <button
+                          key={v}
+                          aria-current={view === v ? "page" : undefined}
+                          onClick={() => navigate(v)}
+                        >
+                          <Icon size={16} />
+                          {text}
+                          {workspace && counts[v] != null && (
+                            <small>{counts[v]}</small>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </section>
+                ))}
+              </nav>
+              <div className="desk-user">
+                <span>{email || "Workspace preview"}</span>
+                <button
+                  onClick={() => {
+                    setMenu(false);
+                    auth();
+                  }}
+                >
+                  {email && <LogOut size={15} />}
+                  {email ? "Sign out" : "Sign in"}
+                </button>
+              </div>
+            </div>
+          )}
+          {settings && (
+            <section
+              className="desk-flyout desk-settings"
+              aria-label="Appearance"
+            >
+              <header>
+                <strong>Appearance</strong>
+                <button
+                  onClick={() => setSettings(false)}
+                  aria-label="Close appearance"
+                >
+                  <X size={18} />
+                </button>
+              </header>
+              <h2>Accent color</h2>
+              <div>
+                {accents.map((accent) => (
+                  <button
+                    key={accent}
+                    data-accent={accent}
+                    aria-pressed={prefs.accent === accent}
+                    onClick={() => change({ accent })}
+                  >
+                    <i>{prefs.accent === accent && <Check size={14} />}</i>
+                    {accent}
+                  </button>
+                ))}
+              </div>
+              <h2>Desktop layout</h2>
+              <div>
+                <button
+                  aria-pressed={!prefs.cards}
+                  onClick={() => change({ cards: false })}
+                >
+                  <Rows3 size={17} />
+                  Table
+                </button>
+                <button
+                  aria-pressed={prefs.cards}
+                  onClick={() => change({ cards: true })}
+                >
+                  <LayoutGrid size={17} />
+                  Cards
+                </button>
+              </div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={prefs.compact}
+                  onChange={(e) => change({ compact: e.target.checked })}
+                />{" "}
+                Compact spacing
+              </label>
+              <footer>
+                {memoryOnly ? "Session only" : "Saved in this browser"}
+                <button onClick={() => change(defaults)}>Reset</button>
+              </footer>
+            </section>
+          )}
+        </div>
+      </header>
+      <main className="crm-main">
         <div className="crm-content">
           <header className="crm-title">
             <div>
@@ -560,59 +747,92 @@ export function Crm({
               {error}
             </p>
           )}
-          {view === "opportunities" && (
-            <>
-              {scan && now - Date.parse(scan) > 3600000 && (
-                <button
-                  className="crm-warning"
-                  onClick={() => navigate("sources")}
-                >
-                  The latest discovery is over an hour old. Check sources before
-                  reaching out. <ChevronRight size={15} />
-                </button>
-              )}
-              <section className="crm-stats">
-                {stats.map(([text, n, Icon, v]) => (
-                  <button key={text} onClick={() => navigate(v)}>
-                    <i>
-                      <Icon size={22} />
-                    </i>
-                    <div>
-                      {text}
-                      <b>{workspace && !loading ? n : "—"}</b>
-                    </div>
+          {(view === "opportunities" ||
+            groups[1][1].includes(view) ||
+            view === "leads") && (
+            <section aria-label="AI agents" className="agent-area">
+              <header>
+                <h2>Acquisition agents</h2>
+                {scan && (
+                  <button
+                    onClick={() => navigate("sources")}
+                    title="View sources"
+                    className={now - Date.parse(scan) > 3600000 ? "stale" : ""}
+                  >
+                    {lastScan ? "Last scan" : "Latest discovery"} ·{" "}
+                    {new Date(scan).toLocaleString("en-GB", {
+                      day: "numeric",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      timeZone: "Asia/Kolkata",
+                    })}{" "}
+                    IST <ChevronRight size={14} />
+                  </button>
+                )}
+              </header>
+              <nav className="agent-ribbon" aria-label="Agent workflow">
+                {groups[1][1].map((v, i) => (
+                  <button
+                    key={v}
+                    aria-label={screens[v][0]}
+                    aria-current={view === v ? "page" : undefined}
+                    onClick={() => navigate(v)}
+                  >
+                    <AgentArt step={i} />
+                    <span>Agent 0{i + 1}</span>
+                    <strong>
+                      {
+                        ["Discovery", "Research", "Qualification", "Outreach"][
+                          i
+                        ]
+                      }
+                    </strong>
+                    <small>
+                      {
+                        [
+                          "Find leads",
+                          "Research companies",
+                          "Score opportunities",
+                          "Prepare drafts",
+                        ][i]
+                      }{" "}
+                      <ArrowUpRight size={14} />
+                    </small>
                   </button>
                 ))}
-              </section>
-            </>
+              </nav>
+              {view !== "opportunities" && (
+                <div className="agent-path">
+                  <button onClick={() => navigate("research")}>
+                    Needs evidence? Research again
+                  </button>
+                  <span>Qualified</span>
+                  <ChevronRight size={14} />
+                  <button onClick={() => navigate("outreach")}>
+                    Founder approval
+                  </button>
+                  <ChevronRight size={14} />
+                  <button onClick={() => navigate("followups")}>
+                    Follow-ups
+                  </button>
+                  <ChevronRight size={14} />
+                  <button onClick={() => navigate("leads")}>
+                    Meetings, proposals & outcomes
+                  </button>
+                </div>
+              )}
+            </section>
           )}
-          {[
-            "discovery",
-            "research",
-            "qualification",
-            "development",
-            "leads",
-          ].includes(view) && (
-            <section className="crm-flow" aria-label="Acquisition workflow">
-              {groups[1][1].map((v, i) => (
-                <button
-                  className={view === v ? "current" : ""}
-                  key={v}
-                  onClick={() => navigate(v)}
-                >
-                  {i + 1}.{" "}
-                  {["Discover", "Research", "Qualify", "Draft outreach"][i]}
+          {view === "opportunities" && (
+            <section className="desk-metrics">
+              {stats.map(([text, n, Icon, v]) => (
+                <button key={text} onClick={() => navigate(v)}>
+                  <Icon size={17} />
+                  <span>{text}</span>
+                  <strong>{workspace && !loading ? n : "—"}</strong>
                 </button>
               ))}
-              <ChevronRight size={15} />
-              <button onClick={() => navigate("outreach")}>
-                Founder approval
-              </button>
-              <p>
-                Below 60 or missing evidence? Return to research. After
-                approval, record the send, then track follow-up → meeting →
-                proposal → won or lost.
-              </p>
             </section>
           )}
           {lists[view] && (
@@ -650,6 +870,33 @@ export function Crm({
                     "Bookmarked",
                   ],
                 )}
+                <div className="desk-switch">
+                  <button
+                    aria-label="Table view"
+                    title="Table view"
+                    aria-pressed={!prefs.cards}
+                    onClick={() => change({ cards: false })}
+                  >
+                    <Rows3 size={17} />
+                  </button>
+                  <button
+                    aria-label="Card view"
+                    title="Card view"
+                    aria-pressed={prefs.cards}
+                    onClick={() => change({ cards: true })}
+                  >
+                    <LayoutGrid size={17} />
+                  </button>
+                </div>
+              </div>
+              <div className="card-sort">
+                <span>
+                  {rows.length} {rows.length === 1 ? "record" : "records"}
+                </span>
+                <button onClick={() => setSort(!sort)} aria-pressed={sort}>
+                  <ArrowDownUp size={14} />
+                  {sort ? "Highest fit first" : "Sort by fit"}
+                </button>
               </div>
               <div className="crm-scroll">
                 <table>
@@ -708,7 +955,9 @@ export function Crm({
                                   <Bookmark
                                     size={16}
                                     fill={
-                                      saved.includes(l.id) ? "#3160ee" : "none"
+                                      saved.includes(l.id)
+                                        ? "var(--accent)"
+                                        : "none"
                                     }
                                   />
                                 </button>
@@ -741,9 +990,9 @@ export function Crm({
                                   <i
                                     style={{
                                       background:
-                                        "conic-gradient(#3767fc " +
+                                        "conic-gradient(var(--accent) " +
                                         l.lead_score +
-                                        "%,#e6ecf7 0)",
+                                        "%,var(--line) 0)",
                                     }}
                                   />
                                 )}

@@ -119,7 +119,10 @@ export async function generateJson(instructions: string, evidence: object): Prom
   const content = choice.message.content.trim();
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(content);
   try {
-    const value = JSON.parse(fenced?.[1] ?? content);
+    const parsed = JSON.parse(fenced?.[1] ?? content);
+    // Gemini sometimes wraps the single requested record in an array.
+    // Never guess which record to use when the response contains several.
+    const value = Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed;
     if (value && typeof value === "object" && !Array.isArray(value)) return value;
   } catch {
     // Never include the model's content in an error response.
