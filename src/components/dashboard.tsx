@@ -4,6 +4,7 @@ import { qualificationCriteria, qualificationScoreFor } from "@/lib/qualificatio
 import { sourceKey } from "@/lib/evidence.mts";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
+import { AuthDialog } from "./auth-dialog";
 import { getSupabaseClient } from "@/lib/supabase";
 import { markets, services, type Service } from "@/lib/services";
 
@@ -75,6 +76,10 @@ const stages: { value: LeadStatus; label: string }[] = [
   { value: "lost", label: "Lost" },
 ];
 
+// Capture the link type before Supabase consumes the callback fragment.
+const recoveryLink = typeof window !== "undefined" &&
+  new URLSearchParams(window.location.hash.slice(1)).get("type") === "recovery";
+const recoveryKey = "kryntel.passwordRecovery";
 const supabase = getSupabaseClient();
 
 function messageFrom(error: unknown) {
@@ -145,18 +150,40 @@ type Suggestion = NonNullable<ReturnType<typeof import("@/lib/review.mts").valid
 
 export function Dashboard({ providers }: { providers: Providers }) {
   const [user, setUser] = useState<User | null>(null);
+  const [resetUser, setResetUser] = useState<string | null>(null);
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const [authLoading, setAuthLoading] = useState(Boolean(supabase));
   useEffect(() => {
     if (!supabase) return;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      const id = session?.user.id;
+      if (id && (event === "PASSWORD_RECOVERY" || (event === "INITIAL_SESSION" && recoveryLink))) {
+        sessionStorage.setItem(recoveryKey, id);
+      }
+      if (!id || sessionStorage.getItem(recoveryKey) !== id) sessionStorage.removeItem(recoveryKey);
+      setResetUser(sessionStorage.getItem(recoveryKey));
+      if (!session) setPasswordChanged(false);
       setUser(session?.user ?? null);
       setAuthLoading(false);
     });
     return () => subscription.unsubscribe();
   }, []);
 
+  if (user?.email && resetUser === user.id) {
+    return <AuthDialog key={user.id} recoveryEmail={user.email} onClose={() => {
+      sessionStorage.removeItem(recoveryKey);
+      setResetUser(null);
+      setPasswordChanged(true);
+    }} />;
+  }
   // Isolate search results, open editors and pending state updates by account.
-  return <Workspace key={user?.id ?? "guest"} user={user} authLoading={authLoading} providers={providers} />;
+  return <>
+    {passwordChanged && <div className="notice notice-success" role="status">
+      Password updated. You are signed in.
+      <button className="button button-small" onClick={() => setPasswordChanged(false)}>Dismiss</button>
+    </div>}
+    <Workspace key={user?.id ?? "guest"} user={user} authLoading={authLoading} providers={providers} />
+  </>;
 }
 
 function Workspace({ user, authLoading, providers }: { user: User | null; authLoading: boolean; providers: Providers }) {
@@ -164,12 +191,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [analysing, setAnalysing] = useState(false);
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"sign_in" | "sign_up">("sign_in");
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [workspaceName, setWorkspaceName] = useState("");
   const [authMessage, setAuthMessage] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
   const [owner, setOwner] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [facts, setFacts] = useState("");
@@ -270,32 +292,6 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       lead.source_title, lead.source_snippet, lead.research_facts].some(field => field?.toLowerCase().includes(term)))
   );
   const sourceUrls = useMemo(() => new Set(leads.map((lead) => sourceKey(lead.source_url))), [leads]);
-
-  async function submitAuth(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!supabase) return;
-    setAuthBusy(true);
-    setAuthMessage("");
-    const result = authMode === "sign_in"
-      ? await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword })
-      : await supabase.auth.signUp({
-          email: authEmail,
-          password: authPassword,
-          options: {
-            data: { workspace_name: workspaceName.trim() || `${authEmail.split("@")[0]}'s workspace` },
-            emailRedirectTo: process.env.NEXT_PUBLIC_APP_URL || window.location.origin,
-          },
-        });
-    setAuthBusy(false);
-    if (result.error) {
-      setAuthMessage(result.error.message);
-    } else if (authMode === "sign_up" && !result.data.session) {
-      setAuthMessage("Check your inbox to confirm your email, then sign in. Your workspace is created after confirmation.");
-    } else {
-      setAuthOpen(false);
-      setAuthPassword("");
-    }
-  }
 
   async function signOut() {
     if (!supabase) return;
@@ -669,7 +665,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
         </div>
       </main>
 
-      {authOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-close" onClick={() => setAuthOpen(false)} aria-label="Close">×</button><div className="modal-mark">K</div><p className="eyebrow">KRYNTEL WORKSPACE</p><h2 id="auth-title">{authMode === "sign_in" ? "Welcome back" : "Create your workspace"}</h2><p className="modal-subtitle">{supabase ? "Access your private workspace." : "Sign-in is unavailable until Supabase is configured."}</p><form onSubmit={submitAuth} className="auth-form">{authMode === "sign_up" && <label className="field"><span>Workspace name</span><input value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} placeholder="Kryntel business development" maxLength={100} /></label>}<label className="field"><span>Work email</span><input type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required /></label><label className="field"><span>Password</span><input type="password" autoComplete={authMode === "sign_in" ? "current-password" : "new-password"} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} minLength={authMode === "sign_up" ? 8 : 1} required /></label><button className="button button-primary auth-submit" disabled={authBusy || !supabase}>{authBusy ? "Please wait…" : authMode === "sign_in" ? "Sign in" : "Create account"}</button></form>{authMessage && <p className="auth-message" role="status">{authMessage}</p>}<button className="auth-toggle" onClick={() => { setAuthMode(authMode === "sign_in" ? "sign_up" : "sign_in"); setAuthMessage(""); }}>{authMode === "sign_in" ? "New here? Create an account" : "Already have an account? Sign in"}</button><p className="privacy-note">Account confirmation and redirect URLs are managed in your Supabase Auth settings.</p></section></div>}
+      {authOpen && <AuthDialog initialMessage={authMessage} onClose={() => { setAuthOpen(false); setAuthMessage(""); }} />}
 
       {selectedLead && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { if (!generatingDraft && !savingDraft) setSelectedLead(null); } }}><section className="modal draft-modal" role="dialog" aria-modal="true" aria-labelledby="draft-title"><button className="modal-close" disabled={generatingDraft || savingDraft} onClick={() => setSelectedLead(null)} aria-label="Close">×</button><p className="eyebrow">HUMAN-REVIEWED OUTREACH</p><h2 id="draft-title">Draft a first conversation</h2><p className="modal-subtitle">For {selectedLead.company_name} · based on this <a href={sourceKey(selectedLead.source_url) ? selectedLead.source_url : undefined} target="_blank" rel="noreferrer">public source</a>.</p><div className="draft-evidence"><b>Source evidence</b><p>{selectedLead.source_snippet}</p></div><div className="draft-actions"><button className="button button-outline" onClick={generateDraft} disabled={!providers.ai || generatingDraft || savingDraft}>{generatingDraft ? <><span className="spinner" /> Generating</> : "Generate with AI"}</button><span>{providers.ai ? "Company and public source evidence go to " + providers.ai + ". Verify every claim." : "AI unavailable. Write a draft manually."}</span></div>{draftError && <div className="inline-error" role="alert">{draftError}</div>}<label className="field draft-edit-field"><span>Subject</span><input disabled={generatingDraft || savingDraft} value={draftSubject} onChange={(event) => setDraftSubject(event.target.value)} placeholder="Generate a draft or write your own" maxLength={250} /></label><label className="field draft-edit-field"><span>Message</span><textarea rows={7} disabled={generatingDraft || savingDraft} value={draftBody} onChange={(event) => setDraftBody(event.target.value)} placeholder="Write or edit a personalised introduction grounded in the source evidence." maxLength={5000} /></label><div className="draft-modal-footer"><span>Draft only · no sending integration</span><button className="button button-primary" onClick={saveDraft} disabled={generatingDraft || savingDraft || !draftSubject.trim() || !draftBody.trim() || !workspaceId}>Save draft</button></div></section></div>}
 

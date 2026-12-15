@@ -323,3 +323,9 @@ a { color: inherit; }
 .pipeline-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px 16px; }
 .pipeline-filters .field { flex: 1 1 260px; }
 .pipeline-filters input[type=checkbox] { vertical-align: middle; accent-color: #256349; }
+
+.auth-modal { max-height: calc(100dvh - 40px); overflow-y: auto; }
+.auth-modal .auth-toggle { margin-top: 6px; min-height: 32px; color: #17644f; font-size: 13px; }
+.auth-modal .auth-toggle:hover { text-decoration: underline; }
+.auth-modal .auth-message { font-size: 13px; }
+.auth-modal .modal-subtitle { overflow-wrap: anywhere; }
