@@ -143,10 +143,9 @@ export function Operations({
     <section className="panel operations">
       <header>
         <div>
-          <h2>Acquisition agents</h2>
+          <h2>Four-agent workflow</h2>
           <p>
-            Use the search above to research one new buyer, score the evidence
-            and prepare qualified outreach. Review every result before use.
+            1. Discover a buyer / 2. Research the company / 3. Score the opportunity / 4. Draft for approval. Low scores stay in research.
           </p>
         </div>
         <button
@@ -234,7 +233,7 @@ export function Operations({
                 )}
                 {intel.pages?.map((page) => (
                   <details key={page.url}>
-                    <summary>{new URL(page.url).hostname}</summary>
+                    <summary>{sourceKey(page.url) ? new URL(page.url).hostname : "Source"}</summary>
                     <p>{page.snippet}</p>
                     {sourceKey(page.url) && (
                       <a href={page.url} target="_blank" rel="noreferrer">

@@ -343,3 +343,11 @@ a { color: inherit; }
 .operations :is(select,textarea,input) {width:100%;padding:10px;border-radius:9px;border:1px solid #d6e0eb;background:white;font:inherit;color:inherit;min-width:0}
 .operations a {color:#2254c5}
 .operations article,.operations pre {padding:16px;border-radius:12px;background:#f4f8ff}
+
+.agent-progress { display:flex; flex-wrap:wrap; gap:5px; margin:9px 0; }
+.agent-progress span { padding:4px 7px; background:#edf7f2; border-radius:5px; font-size:11px; color:#165d4e; }
+.lead-controls .research-button { width:auto; padding:0 9px; }
+.draft-row-button:disabled {opacity:.4;cursor:not-allowed}
+.search-segments {margin:14px 0}
+.draft-evidence details {padding:6px 0;overflow-wrap:anywhere}
+.draft-evidence summary {cursor:pointer}

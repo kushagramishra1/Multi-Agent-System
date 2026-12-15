@@ -1,13 +1,12 @@
 import { qualificationCriteria } from "./qualification.mts";
 
 export const reviewInstructions = [
-  "Review only the supplied public snippet. Do not infer budgets, contacts or projects.",
-  "Return JSON {summary, hypothesis, nextAction, ratings}. Use short English strings.",
-  "Summary must only summarize explicit facts. Keep possible opportunities and fit for the selected service in hypothesis.",
-  "Rate service_fit only when the snippet supports the selected service. Explain how that service fits in hypothesis. For directories and general guides do not assume the publisher is a buyer.",
+  "Review only the supplied public evidence. Do not infer budgets, contacts or projects.",
+  "Include nextAction and ratings in JSON. Use short English strings.",
+  "Rate service_fit only when the snippet supports the selected service. Evaluate evidence for all seven criteria. For directories and general guides do not assume the publisher is a buyer.",
   "Give a practical verification step in nextAction. Never suggest sending without human approval.",
-  "ratings is an array of {criterion,rating,evidence}. Omit unsupported criteria. Use [] if there is no support.",
-  "Each rating is an integer from 1 (weak) to 4 (explicit). Evidence must be a verbatim continuous quote from sourceEvidenceUntrusted, 8 to 500 characters.",
+  "ratings is an array of {criterion,rating,excerptId}. Omit unsupported criteria. Use [] if there is no support.",
+  "Each rating is an integer from 1 (weak) to 4 (explicit). Set excerptId to the integer id of one supporting excerpt from the excerpts list. Never invent IDs.",
   "Allowed criteria: " + qualificationCriteria.map(item => item.id).join(", "),
 ].join(" ");
 

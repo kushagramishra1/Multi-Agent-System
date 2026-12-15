@@ -1,7 +1,18 @@
-import { createClient } from "@supabase/supabase-js";
-import { verifyBearerUser } from "@/lib/server-auth";
-import { orchestrate } from "@/lib/agents.mts";
-import { providers, searchWeb, generateJson } from "@/lib/providers.mts";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
+import {
+  orchestrate,
+  researchCompany,
+  qualifyOpportunity,
+  type Tools,
+} from "@/lib/agents.mts";
+import {
+  providerFailure,
+  ProviderError,
+  providers,
+  searchWeb,
+  generateJson,
+} from "@/lib/providers.mts";
 
 export const maxDuration = 240;
 type Job = {
@@ -27,13 +38,35 @@ async function worker(op: string, job?: Job, p: object = {}) {
   if (error) throw Error("Worker unavailable");
   return data;
 }
-async function run(job: Job) {
+async function run(job: Job, db?: SupabaseClient) {
+  const w = job.workspace_id;
+  async function dispatch(
+    op: "quota" | "existing" | "save" | "log",
+    p: Record<string, unknown> = {},
+  ) {
+    if (!db) return worker(op, job, p);
+    if (op === "existing") {
+      const { data, error } = await db
+        .from("leads")
+        .select("company_name")
+        .eq("workspace_id", w);
+      if (error) throw error;
+      return data.map((row) => row.company_name);
+    }
+    const { data, error } = await (op === "quota"
+      ? db.rpc("reserve_provider_call", { provider_name: p.provider })
+      : op === "log"
+        ? db.rpc("agent_progress", { w, message: p.message })
+        : db.rpc("save_agent_result", { w, p }));
+    if (error) throw error;
+    return data;
+  }
   const log = async (message: string) => {
-    await worker("log", job, { message });
+    await dispatch("log", { message });
   };
   let stage = "Discovery";
   const reserve = async (provider: string | null) => {
-    if (!provider || !(await worker("quota", job, { provider })))
+    if (!provider || !(await dispatch("quota", { provider })))
       throw Error("Quota");
   };
   try {
@@ -41,23 +74,26 @@ async function run(job: Job) {
       job.query,
       job.market,
       job.service,
-      await worker("existing", job),
+      await dispatch("existing"),
       {
-        log,
+        log: async (message) => {
+          stage = message.split(" ")[0];
+          await log(message);
+        },
         search: async (search, market) => {
           await reserve(providers().search);
           return searchWeb(search, market);
         },
         model: async (prompt, data) => {
           await reserve(providers().ai);
-          stage = "Research and qualification";
+
           return generateJson(prompt, data);
         },
       },
     );
     if (result) {
       stage = "Saving evidence";
-      if (await worker("save", job, result))
+      if (await dispatch("save", result))
         return { message: result.company + " · " + result.message };
     }
     const message =
@@ -78,6 +114,85 @@ export async function POST(request: Request) {
   if (!("db" in auth))
     return Response.json({ error: auth.error }, { status: auth.status });
   const body = await request.json().catch(() => null);
+  if (typeof body?.leadId === "string") {
+    const { data: lead, error } = await auth.db
+      .from("leads")
+      .select(
+        "company_name,source_url,source_title,source_snippet,service,description,status",
+      )
+      .eq("id", body.leadId)
+      .maybeSingle();
+    if (error || !lead)
+      return Response.json(
+        { error: "Saved lead unavailable." },
+        { status: 404 },
+      );
+    const db = auth.db;
+    async function quota(provider: string | null) {
+      if (!provider) throw new ProviderError(503, "Provider unavailable.");
+      const limit = await reserveCall(db, provider);
+      if (limit)
+        throw new ProviderError(limit.status, (await limit.json()).error);
+    }
+    const tools: Tools = {
+      log: async () => {},
+      search: async (search, market) => {
+        if (!providers().search) return [];
+        await quota(providers().search);
+        return searchWeb(search, market);
+      },
+      model: async (prompt, data) => {
+        await quota(providers().ai);
+        return generateJson(prompt, data);
+      },
+    };
+    try {
+      const company = lead.company_name;
+      const research = await researchCompany(
+        {
+          company,
+          source: {
+            url: lead.source_url,
+            title: lead.source_title,
+            snippet: lead.source_snippet,
+          },
+          signal: "",
+          kind: "manual",
+        },
+        "Any market",
+        lead.service,
+        tools,
+      );
+      const opportunity = await qualifyOpportunity(
+        company,
+        lead.service,
+        research,
+        tools,
+      );
+      const { reasons } = opportunity;
+      return Response.json({
+        summary: research.summary,
+        hypothesis: research.hypothesis,
+        nextAction: opportunity.nextAction,
+        intelligence: opportunity.intel,
+        ratings: Object.fromEntries(
+          reasons.map((r) => [r.criterion, r.rating]),
+        ),
+        evidence: Object.fromEntries(
+          reasons.map((r) => [r.criterion, r.evidence]),
+        ),
+      });
+    } catch (error) {
+      if (error instanceof ProviderError) return providerFailure(error);
+      return Response.json(
+        {
+          error:
+            "The research or rating could not be linked to the sources. Review the evidence manually.",
+        },
+        { status: 502 },
+      );
+    }
+  }
   if (
     typeof body?.query !== "string" ||
     !body.query.trim() ||
@@ -96,7 +211,7 @@ export async function POST(request: Request) {
     .maybeSingle();
   if (!data) return Response.json({ error: "Access denied" }, { status: 403 });
   try {
-    const result = await run({ ...body, user_id: auth.userId });
+    const result = await run({ ...body, user_id: auth.userId }, auth.db);
     return Response.json(result, { status: result.error ? 502 : 200 });
   } catch {
     return Response.json(
@@ -114,7 +229,7 @@ export async function GET(request: Request) {
   const start = Date.now();
   let count = 0,
     failed = 0;
-  while (Date.now() - start < 85000 && count < 15) {
+  while (Date.now() - start < 30000 && count < 15) {
     const job = await worker("claim");
     if (!job) break;
     if ((await run(job)).error) failed++;

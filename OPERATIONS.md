@@ -5,9 +5,9 @@
 Sign in, enter the public search, market and service, then choose **Run agents**. A workspace owner can schedule that query daily during the 03 UTC hour. Pause to replace the saved query. Schedules start disabled.
 
 1. Discovery searches the web and ranks buyers. A buyer name and demand signal must appear in the same result. An existing company name or source is skipped. Each run targets one new company.
-2. Research searches for public business information and includes up to four related excerpts with the original. Review snippets, links, role and contact candidates against permitted sources. A matching quotation does not establish that a claim is true or current.
-3. Qualification validates quotes, calculates the seven-factor score, and compares the approved capabilities. The selected service drives scoring. Review the alternative recommendation before changing the pitch.
-4. Outreach prepares a draft when score is at least 60, service fit is at least 2 and requirement evidence is positive. If drafting fails the research stays available. Inspect **Agent run history** and rerun a failed search manually. Daily runs share existing quota limits. A full run uses up to two searches and three model calls. The scheduler claims one workspace at a time within a bounded window, up to 15 runs per invocation. Unprocessed campaigns wait for the next invocation.
+2. Research searches for public business information and includes up to four related excerpts with the original. The research call returns a factual summary for review, a separate hypothesis, and source excerpts for products, business model, technology, hiring, and announcements. Review snippets, links, role and contact candidates against permitted sources. A matching quotation does not establish that a claim is true or current.
+3. A separate qualification call takes the research output and validates quotes, calculates the seven-factor score, and compares the approved capabilities. The selected service drives scoring. Review the alternative recommendation before changing the pitch.
+4. Outreach prepares a draft when score is at least 60, service fit is at least 2 and requirement evidence is positive. If drafting fails the research stays available. Inspect **Agent run history** and rerun a failed search manually. Daily runs share existing quota limits. A full run uses up to two searches and four model calls. The scheduler claims one workspace at a time within a bounded window, up to 15 runs per invocation. Unprocessed campaigns wait for the next invocation.
 
 Use **Activity & opportunities** to record verified or rejected contacts, project details, published deadlines, follow-ups, meetings and outcomes. Confirm company and role independently. Avoid private data. Public search and model providers receive snippets that may contain professional contact information. Review provider permissions before enabling daily search.
 
@@ -15,9 +15,15 @@ Owners approve a saved version. Open approved emails in a mail client, verify re
 
 **Daily report & validation log** exports UTC activity on demand. Current scores update as research changes. Log actual provider, database and hosting invoices as Expense entries in INR. Record payments as Revenue. Daily cash totals reflect entry dates. Provider attempts are counted separately. For conversion analysis compare recorded activity by source with the targets in section 15 of the brief.
 
+## Reviewing saved leads
+
+Choose **Research** on an existing lead, then **Run research and qualification**. Compare each quoted rating and hypothesis with the original pages. Apply the suggestions to the editable form and save. Review a generated draft in **Outreach drafts** or use the envelope to request another format. The drafting agent receives the reviewed summary, hypothesis, criterion evidence, contact role, next action and communication milestones. Positive ratings suggested by AI must match a single source. Human reviewers may also enter source notes manually.
+
+The dashboard, API and database require a nonempty summary, a score of at least 60, service fit of at least 2, and positive requirement evidence before drafting. Closed leads are excluded. Low scores remain available for further research. A saved opportunity can still require founder verification even when its score is high.
+
 ## Deployment
 
-Apply migrations in order. Provision a random 32-byte hex value as the server-only CRON_SECRET in Vercel production and local development as appropriate. Bind that same value through a privileged database connection using a parameterized query. Never commit it or expose it in a public variable.
+Apply all six migrations in order, ending with 20261215020000_agent_handoffs.sql. Interactive runs use the authenticated Supabase session. Daily runs require the worker credential. Provision a random 32-byte hex value as the server-only CRON_SECRET in Vercel production and local development as appropriate. Bind that same value through a privileged database connection using a parameterized query. Never commit it or expose it in a public variable.
 
 ```sql
 insert into kryntel_private.worker(hash) values (sha256(convert_to($1,'UTF8')));

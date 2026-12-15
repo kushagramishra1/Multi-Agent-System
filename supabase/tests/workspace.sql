@@ -46,7 +46,13 @@ begin
   select jsonb_agg(jsonb_build_object('criterion', name, 'rating', 3, 'evidence', 'note'))
     into reasons from unnest(array['service_fit','requirement_evidence','buying_signals',
       'company_suitability','decision_maker_access','delivery_feasibility','repeat_business']) as name;
-  update public.leads set lead_score=75, score_reasons=reasons, next_action='Review' where id=prospect;
+  begin
+    insert into public.outreach_drafts(workspace_id,lead_id,subject,body) values(workspace,prospect,'Draft','Too early');
+    raise exception 'Unresearched lead reached drafting';
+  exception when raise_exception then
+    if sqlerrm not like 'Outreach requires%' then raise; end if;
+  end;
+  update public.leads set research_facts='Source',lead_score=75, score_reasons=reasons, next_action='Review' where id=prospect;
   if not found then raise exception 'Scoring failed'; end if;
   begin
     update public.leads set lead_score=100 where id=prospect;

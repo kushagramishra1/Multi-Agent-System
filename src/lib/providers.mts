@@ -19,7 +19,7 @@ export class ProviderError extends Error {
 }
 
 async function request(provider: string, url: string | URL, headers: Record<string, string>, body?: unknown) {
-  const signal = AbortSignal.timeout(body ? 45000 : 15000);
+  const signal = AbortSignal.timeout(provider === "Gemini" || provider === "OpenAI" ? 40000 : 15000);
   try {
     return await readResponse(provider, url, headers, body, signal);
   } catch (error) {
