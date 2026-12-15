@@ -1232,3 +1232,64 @@ body {
     max-height: 94%;
   }
 }
+
+.run-results {
+  padding: 20px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.run-results h3,
+.run-results h4 {
+  margin: 0;
+  font-size: 16px;
+}
+.run-results article {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-top: 12px;
+}
+.run-results article > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.run-results article > div:last-child {
+  justify-content: flex-start;
+  margin-top: 12px;
+}
+.run-results strong {
+  background: #fff1cd;
+  color: #824309;
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-size: 13px;
+}
+.run-results .ready {
+  background: #def6eb;
+  color: #075f4c;
+}
+.run-results p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+.run-results a {
+  color: var(--accent);
+  display: inline-block;
+  margin-top: 6px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.run-results summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-top: 16px;
+}
+.crm-shell .discovery-disclaimer p,
+.crm-shell .search-loading {
+  font-size: 13px;
+  color: var(--muted);
+}

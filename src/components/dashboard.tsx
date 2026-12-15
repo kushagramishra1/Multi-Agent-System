@@ -1,11 +1,12 @@
 "use client";
 
-import { outreachReady } from "@/lib/agents.mts";
+import { DiscoveryResults } from "./discovery-results";
+import { outreachReady, type DiscoveryReport } from "@/lib/agents.mts";
 import {Crm,type View} from "./crm";
 import { Operations,type Entry } from "./operations";
 import { qualificationCriteria, qualificationScoreFor } from "@/lib/qualification.mts";
 import { sourceKey, sourceMentionsCompany } from "@/lib/evidence.mts";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { AuthDialog } from "./auth-dialog";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -52,13 +53,6 @@ type ScoreReason = {
   evidence: string;
 };
 
-type DiscoveryResult = {
-  title: string;
-  url: string;
-  snippet: string;
-  pageAge: string | null;
-};
-
 export type Draft = {
   id: string;
   lead_id: string;
@@ -67,20 +61,6 @@ export type Draft = {
   status: "draft" | "approved";
   created_at: string;
 };
-
-const stages: { value: LeadStatus; label: string }[] = [
-  { value: "discovered", label: "Discovered" },
-  { value: "under_research", label: "Under research" },
-  { value: "qualified", label: "Qualified" },
-  { value: "awaiting_approval", label: "Awaiting approval" },
-  { value: "contacted", label: "Contacted" },
-  { value: "reply_received", label: "Reply received" },
-  { value: "meeting_scheduled", label: "Meeting scheduled" },
-  { value: "proposal_submitted", label: "Proposal submitted" },
-  { value: "negotiation", label: "Negotiation" },
-  { value: "won", label: "Won" },
-  { value: "lost", label: "Lost" },
-];
 
 // Capture the link type before Supabase consumes the callback fragment.
 const recoveryLink = typeof window !== "undefined" &&
@@ -228,13 +208,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [service, setService] = useState<Service>(services[0]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
-  const [searchResults, setSearchResults] = useState<DiscoveryResult[]>([]);
-  const [search, setSearch] = useState<{ query: string; market: string; service: Service; date: string } | null>(null);
-  const [savingUrl, setSavingUrl] = useState("");
-  const [pipelineQuery, setPipelineQuery] = useState("");
-  const [band,setBand]=useState("All scores");
-
-  const [statusFilter, setStatusFilter] = useState<"all" | LeadStatus>("all");
+  const [report, setReport] = useState<DiscoveryReport | null>(null);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [draftSubject, setDraftSubject] = useState("");
   const [format,setFormat]=useState("Email");
@@ -277,7 +251,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
         client.from("outreach_drafts").select("*").eq("workspace_id", id).order("created_at", { ascending: false }).abortSignal(signal),
       ]);
       if (signal.aborted) return;
-      if (leadResponse.error) throw new Error("Could not load the lead pipeline.");
+      if (leadResponse.error) throw new Error("Could not load opportunities.");
       if (draftResponse.error) throw new Error("Could not load outreach drafts.");
       setOwner(membership.data.role === "owner");
       setWorkspaceId(id);
@@ -303,16 +277,6 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const highPriorityCount = leads.filter((lead) => lead.lead_score !== null && lead.lead_score >= 80).length;
   const wonCount = leads.filter((lead) => lead.status === "won").length;
   const meetingCount = leads.filter((lead) => lead.status === "meeting_scheduled").length;
-  const term = pipelineQuery.trim().toLowerCase();
-  const filteredLeads = leads.filter(lead =>
-    (statusFilter === "all" || lead.status === statusFilter) &&
-    (band==="All scores" || band===(lead.lead_score===null?"Unscored":lead.lead_score>=80?"High":lead.lead_score>=60?"Medium":lead.lead_score>=40?"Low":"Not relevant")) &&
-
-    (!term || [lead.company_name, lead.country, lead.description, lead.service, lead.source_url,
-      lead.source_title, lead.source_snippet, lead.research_facts, lead.intelligence?.location, lead.intelligence?.industry, lead.intelligence?.project, lead.intelligence?.person].some(field => field?.toLowerCase().includes(term)))
-  );
-  const sourceUrls = useMemo(() => new Set(leads.map((lead) => sourceKey(lead.source_url))), [leads]);
-
   async function signOut() {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
@@ -326,95 +290,32 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       setAuthMessage("Sign in to search the public web with your workspace.");
       return;
     }
-    // The discovery route verifies membership separately from loading CRM records.
-    if (!searchConfigured || searching) return;
+    if (!searchConfigured || !providers.ai || !workspaceId || searching) return;
     setSearching(true);
     setSearchError("");
-    setSearchResults([]);
-    setSearch(null);
+    setReport(null);
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session) throw new Error(sessionError?.message ?? "Sign in again before searching.");
-      const response = await fetch("/api/discover", {
+      if (sessionError || !session || session.user.id !== user.id) throw new Error(sessionError?.message ?? "Sign in again before searching.");
+      const response = await fetch("/api/agents", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ query, market, service }),
+        body: JSON.stringify({ workspace_id:workspaceId, query, market, service }),
       });
-      setUsageRefresh(value => value + 1);
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || `Discovery failed (${response.status}).`);
-      setSearchResults(payload.results as DiscoveryResult[]);
-      setSearch({ query, market, service, date: payload.discoveredAt });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(payload?.outcomes)) {
+        throw new Error(payload?.error || "Agent run interrupted. Check Opportunities before retrying.");
+      }
+      setReport(payload);
     } catch (error) {
       setSearchError(messageFrom(error));
     } finally {
       setSearching(false);
+      refresh();
     }
-  }
-
-  async function saveLead(result: DiscoveryResult, companyName: string) {
-    if (!supabase || !user || !workspaceId) {
-      setAuthOpen(true);
-      setAuthMessage("Sign in to save source-backed prospects to your workspace.");
-      return;
-    }
-    if (!search) return;
-    if (!companyName.trim()) {
-      setSearchError("Enter the company name after reviewing the source before saving it.");
-      return;
-    }
-    if(leads.some(l=>l.company_name.toLowerCase()===companyName.trim().toLowerCase())){
-      setSearchError("Company already saved. Add another opportunity in Activity.");
-      return;
-    }
-    setSavingUrl(result.url);
-    setSearchError("");
-    const { data, error } = await supabase
-      .from("leads")
-      .insert({
-        workspace_id: workspaceId,
-        company_name: companyName.trim(),
-        country: null,
-        service: search.service,
-        description: [search.market, search.query.trim()].join(" · "),
-        source_url: result.url,
-        source_title: result.title,
-        source_snippet: result.snippet,
-        discovered_at: search.date,
-      })
-      .select("*")
-      .single();
-    if (error) {
-      setSearchError(error.code === "23505" ? "This source is already saved in the workspace." : `Could not save this lead: ${error.message}`);
-    } else {
-      setLeads((current) => [data as Lead, ...current]);
-    }
-    setSavingUrl("");
-  }
-
-  async function updateStatus(lead: Lead, status: LeadStatus) {
-    if (!supabase) return;
-    if(["qualified","awaiting_approval"].includes(status)&&!outreachReady(lead.research_facts,lead.lead_score,lead.score_reasons)){
-      setDataError("Complete research, evidence and qualification first. Leads below 60 require further research.");return;
-    }
-    const outcome:Partial<Record<LeadStatus,string>>={contacted:"Sent",reply_received:"Reply",meeting_scheduled:"Meeting",proposal_submitted:"Proposal",negotiation:"Negotiation",won:"Won",lost:"Lost"};
-    if(outcome[status]){setActivity({id:lead.id,kind:outcome[status]!});return;}
-    if (lead.lead_score === null && !["discovered", "under_research", "lost"].includes(status)) {
-      setDataError("Score this lead against the source before advancing its stage.");
-      return;
-    }
-    setDataError("");
-    const { error } = await supabase
-      .from("leads")
-      .update({ status, updated_at: new Date().toISOString() })
-      .eq("id", lead.id)
-      .eq("workspace_id", lead.workspace_id)
-      .select("id").single();
-    if (error) setDataError(`Could not update pipeline status: ${error.message}`);
-    else setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, status } : item));
   }
 
   function openQualification(lead: Lead) {
@@ -469,7 +370,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       setSavingQualification(true);
       const {error}=await supabase.from("leads").update({research_facts:facts.trim(),research_hypothesis:hypothesis.trim()||null,intelligence:reviewIntel,status:"under_research",lead_score:null,score_reasons:[],next_action:"Review qualification and service fit",updated_at:new Date().toISOString()}).eq("id",qualifyingLead.id).eq("workspace_id",workspaceId).in("status",["discovered","under_research","qualified","awaiting_approval"]).select("id").single();
       setSavingQualification(false);
-      if(error){setQualificationError("Cannot replace research for this stage. Refresh and check the pipeline.");return}
+      if(error){setQualificationError("Cannot replace research for this stage. Refresh and check Opportunities.");return}
       setQualifyingLead(null);setView("qualification");setHandoff(qualifyingLead.company_name+" research saved. Review the score and supporting evidence next.");refresh();return;
     }
     const reasons = qualificationCriteria.map((item) => ({
@@ -527,7 +428,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
     setDraftError("");
     setDraftSaved(false);
     const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-    if (sessionError || !session) {
+    if (sessionError || !session || session.user.id !== user?.id) {
       setGeneratingDraft(false);
       setDraftError(sessionError?.message ?? "Sign in again before generating a draft.");
       return;
@@ -610,7 +511,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           {view === "reports" && (
             <section className="metrics-grid" aria-label="Workspace metrics">
               <MetricCard label="Saved prospects" value={user && workspaceId && !dataLoading ? String(leads.length) : "—"} note={user ? "Source-backed records" : "Sign in to view"} accent="mint" />
-              <MetricCard label="Qualified" value={user && workspaceId && !dataLoading ? String(qualifiedCount) : "—"} note="Moved by your team" accent="lavender" />
+              <MetricCard label="Qualified" value={user && workspaceId && !dataLoading ? String(qualifiedCount) : "—"} note="Qualified or further along" accent="lavender" />
               <MetricCard label="High priority" value={user && workspaceId && !dataLoading ? String(highPriorityCount) : "—"} note="Evidence-based score ≥ 80" accent="peach" />
               <MetricCard label="Meetings / won" value={user && workspaceId && !dataLoading ? `${meetingCount} / ${wonCount}` : "—"} note="Recorded outcomes" accent="blue" />
             </section>
@@ -622,11 +523,10 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           {view === "discovery" && (
             <section className="discovery-card">
               <div className="section-heading discovery-heading">
-                <div><div className="section-icon"><Icon name="search" /></div><div><h2>Discover opportunities</h2><p>Search public web pages for a real, reviewable signal.</p></div></div>
-                <span className="provider-badge">{providers.search || "Search offline"}</span>
+                <div><div className="section-icon"><Icon name="search" /></div><div><h2>Discover opportunities</h2><p>Find buyers, research each company and score the opportunity automatically.</p></div></div>
               </div>
-              {!searchConfigured && <p className="notice notice-warn" role="status">
-                Web search is unavailable. An administrator must configure Tavily or Brave and redeploy.
+              {(!searchConfigured || !providers.ai) && <p className="notice notice-warn" role="status">
+                Automatic discovery requires both search and AI to be configured.
               </p>}
               <div className="ops-grid search-segments">
                 <label className="field"><span>Industry</span><input maxLength={40} placeholder="e.g. Healthcare" value={industry} onChange={e=>setIndustry(e.target.value)}/></label>
@@ -636,44 +536,21 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                 <label className="field search-field"><span>What are you looking for?</span><div className="input-with-icon"><Icon name="search" size={18} /><input value={topic} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. startup hiring for an AI implementation partner" maxLength={158} /></div></label>
                 <label className="field"><span>Market</span><select value={market} onChange={(event) => setMarket(event.target.value as (typeof markets)[number])}>{markets.map((item) => <option key={item}>{item}</option>)}</select></label>
                 <label className="field"><span>Kryntel service</span><select value={service} onChange={(event) => setService(event.target.value as Service)}>{services.map((item) => <option key={item}>{item}</option>)}</select></label>
-                <button className="button button-primary search-button" disabled={!supabase || !searchConfigured || authLoading || searching || !query.trim()}>{searching ? <><span className="spinner" /> Searching</> : <>Search the web <Icon name="arrow" size={15} /></>}</button>
+                <button className="button button-primary search-button" disabled={!supabase || !searchConfigured || !providers.ai || authLoading || (Boolean(user) && !workspaceId) || searching || !query.trim()}>{searching ? <><span className="spinner" /> Running agents…</> : <>Search &amp; qualify <Icon name="arrow" size={15} /></>}</button>
               </form>
-              <div className="discovery-disclaimer"><span>i</span><p>Results are public pages—not verified buying intent. Review each source before saving or qualifying a prospect. This does not scrape LinkedIn or collect private contact details.</p></div>
+              <div className="discovery-disclaimer"><span>i</span><p>Each search processes up to three new buyers. Qualified leads get an outreach draft for founder approval. Nothing is sent automatically.</p></div>
               {searchError && <div className="inline-error" role="alert">{searchError}</div>}
-              {searching && <div className="search-loading"><span className="spinner" /> Searching the public web for source pages…</div>}
-              {!searching && search && (
-                <div className="results-block">
-                  <div className="results-header"><div><h3>Search results</h3><span>{searchResults.length} public source{searchResults.length === 1 ? "" : "s"} · searched {formatDate(search.date)}</span></div><span className="results-caveat">Not yet qualified</span></div>
-                  {searchResults.length === 0 ? <div className="empty-inline">No results were returned for this search. Try another query or market.</div> : <div className="result-list">{searchResults.map((result) => <SearchResultCard key={result.url} result={result} duplicate={sourceUrls.has(sourceKey(result.url))} canSave={Boolean(workspaceId)} saving={savingUrl === result.url} onSave={saveLead} />)}</div>}
-                </div>
-              )}
+              {searching && <div role="status" className="search-loading"><span className="spinner" /> Checking sources, researching buyers and scoring opportunities. This can take a few minutes.</div>}
+              {report && <DiscoveryResults report={report} open={setView} />}
             </section>
           )}
 
           {workspaceId && userId && <Operations view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
 
-          {view === "leads" && (
-            <section className="panel pipeline-panel">
-              <div className="section-heading pipeline-heading">
-                <div><div className="section-icon section-icon-blue"><Icon name="users" /></div><div><h2>Company stages</h2><p>Only saved records from your workspace are shown.</p></div></div>
-                <div className="table-actions"><label className="filter-label" htmlFor="status-filter">Status</label><select id="status-filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | LeadStatus)}><option value="all">All statuses</option>{stages.map((stage) => <option value={stage.value} key={stage.value}>{stage.label}</option>)}</select></div>
-              </div>
-              {workspaceId && leads.length > 0 && <div className="pipeline-filters">
-                <label className="field">Search saved leads
-                  <input type="search" placeholder="Company, market, service or source" value={pipelineQuery}
-                    onChange={event => setPipelineQuery(event.target.value)} />
-                </label>
-                <label className="field">Score band<select value={band} onChange={e=>setBand(e.target.value)}>{["All scores","High","Medium","Low","Not relevant","Unscored"].map(b=><option key={b}>{b}</option>)}</select></label>
-
-              </div>}
-              {!user ? <EmptyState title="Your CRM starts with real evidence" text="Sign in to save reviewed search results. The pipeline is empty until you add source-backed prospects." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading workspace records…</div> : loadError ? <div className="empty-inline">Pipeline unavailable</div> : filteredLeads.length === 0 ? <EmptyState title={leads.length ? "No prospects match these filters" : "No prospects saved yet"} text={leads.length ? "Clear the search or adjust your filters." : "Run a public web search above, review the source, then save an opportunity to start your pipeline."} /> : <div className="lead-list">{filteredLeads.map((lead) => <LeadRow key={lead.id} lead={lead} onStatus={updateStatus} onDraft={() => { setSelectedLead(lead); setDraftSubject(""); setDraftBody(""); setDraftError(""); setDraftSaved(false); }} onQualify={() => openQualification(lead)} />)}</div>}
-            </section>
-          )}
-
           {view === "outreach" && (
             <section className="panel pipeline-panel">
               <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Outreach drafts</h2><p>All drafts require human review. External sending is not enabled.</p></div></div></div>
-              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 ? <EmptyState title="No drafts yet" text="Open a saved prospect and use “Draft message” to create a source-grounded email for review." action={() => setView("discovery")} actionLabel="Open pipeline" /> : <div className="draft-list">{drafts.map((draft) => {
+              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 ? <EmptyState title="No drafts yet" text="Run discovery to prepare drafts for qualified buyers automatically." action={() => setView("discovery")} actionLabel="Open discovery" /> : <div className="draft-list">{drafts.map((draft) => {
                 const linkedLead = leads.find((lead) => lead.id === draft.lead_id);
                 const eligible=linkedLead && outreachReady(linkedLead.research_facts,linkedLead.lead_score,linkedLead.score_reasons) && !["won","lost"].includes(linkedLead.status);
                 return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p><p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
@@ -759,42 +636,6 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   );
 }
 
-function SearchResultCard({
-  result,
-  duplicate,
-  saving,
-  canSave,
-  onSave,
-}: {
-  result: DiscoveryResult;
-  duplicate: boolean;
-  saving: boolean;
-  canSave: boolean;
-  onSave: (result: DiscoveryResult, companyName: string) => void;
-}) {
-  const [companyName, setCompanyName] = useState("");
-  return <article className="result-card"><div className="result-source"><div className="source-favicon">{hostFromUrl(result.url).slice(0, 1).toUpperCase()}</div><div><span>{hostFromUrl(result.url)}</span><span>{result.pageAge ? ` · indexed ${result.pageAge}` : ""}</span></div></div><a className="result-title" href={result.url} target="_blank" rel="noreferrer">{result.title}<Icon name="arrow" size={13} /></a><p className="result-snippet">{result.snippet}</p><div className="result-save-row"><label className="field result-company-field"><span>Company (confirm from source)</span><input value={companyName} onChange={(event) => setCompanyName(event.target.value)} placeholder="Enter verified company name" maxLength={160} /></label>{duplicate ? <span className="already-saved">Already saved</span> : <button className="button button-outline save-button" onClick={() => onSave(result, companyName)} disabled={!canSave || saving || !companyName.trim()}><Icon name="plus" size={15} />{!canSave ? "Workspace required" : saving ? "Saving…" : "Save prospect"}</button>}</div></article>;
-}
-
-function LeadRow({
-  lead,
-  onStatus,
-  onDraft,
-  onQualify,
-}: {
-  lead: Lead;
-  onStatus: (lead: Lead, status: LeadStatus) => void;
-  onDraft: () => void;
-  onQualify: () => void;
-}) {
-  const ready = outreachReady(lead.research_facts, lead.lead_score,lead.score_reasons) && !["won","lost"].includes(lead.status);
-  return <article className="lead-row"><div className="lead-main"><span className="lead-avatar">{lead.company_name.slice(0, 1).toUpperCase()}</span><div className="lead-content"><div className="lead-title-line"><h3>{lead.company_name}</h3><span className="service-chip">{lead.service}</span></div><p>{lead.research_facts ? "Reviewed facts · " + lead.research_facts : "Source excerpt · " + lead.source_snippet}</p>
-      {lead.research_hypothesis && <p>Hypothesis · {lead.research_hypothesis}</p>}
-      <div className="agent-progress"><span>1. Discovered</span><span>{lead.research_facts?"2. Researched":"2. Research needed"}</span><span>3. {lead.lead_score===null?"Unscored":lead.lead_score>=80?"High":lead.lead_score>=60?"Medium":lead.lead_score>=40?"Low":"Not relevant"}</span><span>{ready?"4. Outreach eligible":"4. Outreach on hold"}</span></div>
-      {lead.intelligence?.target&&<p>Approach {lead.intelligence.target} ? {lead.intelligence.recommended || lead.service}</p>}
-      {lead.next_action && <p>Next · {lead.next_action}</p>}<div className="lead-meta"><a href={sourceKey(lead.source_url) ? lead.source_url : undefined} target="_blank" rel="noreferrer">{lead.source_title} <Icon name="arrow" size={12} /></a><span>{hostFromUrl(lead.source_url)}</span><span>Found {formatDate(lead.discovered_at)}</span></div></div></div><div className="lead-controls"><div className="score-pill">{lead.lead_score === null ? <><span>—</span><small>unscored</small></> : <><b>{lead.lead_score}</b><small>/ 100</small></>}</div><select aria-label={`Pipeline status for ${lead.company_name}`} className={`status-select status-${lead.status}`} value={lead.status} onChange={(event) => onStatus(lead, event.target.value as LeadStatus)}>{stages.map((stage) => <option value={stage.value} key={stage.value}>{stage.label}</option>)}</select><button className="draft-row-button research-button" onClick={onQualify} title="Research and qualify company" aria-label={`Qualify ${lead.company_name}`}><span className="score-edit-label">{lead.research_facts?"Score":"Research"}</span></button><button className="draft-row-button" onClick={onDraft} disabled={!ready} title={ready?"Create an outreach draft":"Research and qualify first. Requires 60+, service fit 2+ and requirement evidence."} aria-label={`Create a draft for ${lead.company_name}`}><Icon name="mail" size={15} /></button></div></article>;
-}
-
 function EmptyState({
   title,
   text,
@@ -826,7 +667,7 @@ function UsageSummary({ userId, refresh, providers }: { userId: string; refresh:
       }
       const counts = [providers.search, providers.ai].filter(Boolean).map(name => {
         const attempts = data.find(row => row.provider === name)?.attempts ?? 0;
-        return name + " " + attempts + "/15";
+        return (name === providers.search ? "Search" : "AI") + " " + attempts + "/15";
       });
       setSummary("Your attempts on " + today + " (UTC) · " + counts.join(" · ") + ". Shared limits also apply.");
     }

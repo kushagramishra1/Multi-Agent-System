@@ -6,7 +6,6 @@ import {
   ContactRound,
   Bookmark,
   CalendarCheck,
-  ChartNoAxesCombined,
   Mail,
   Database,
   FileChartColumn,
@@ -71,11 +70,6 @@ const screens = {
     CalendarCheck,
     "Manage upcoming reminders and overdue conversations.",
   ],
-  leads: [
-    "Pipeline",
-    ChartNoAxesCombined,
-    "Move opportunities from discovery to a recorded outcome.",
-  ],
   discovery: [
     "Lead discovery",
     Search,
@@ -119,7 +113,6 @@ const quickLinks: View[] = [
   "opportunities",
   "companies",
   "contacts",
-  "leads",
   "outreach",
   "followups",
 ];
@@ -133,7 +126,6 @@ const groups: [string, View[]][] = [
       "saved",
       "outreach",
       "followups",
-      "leads",
     ],
   ],
   ["AI agents", ["discovery", "research", "qualification", "development"]],
@@ -353,7 +345,6 @@ export function Crm({
     saved: pinned.length,
     outreach: drafts.length,
     followups: reminders.length,
-    leads: leads.length,
   };
   const [title, , subtitle] = screens[view];
   const lastScan = events.find(
@@ -747,9 +738,7 @@ export function Crm({
               {error}
             </p>
           )}
-          {(view === "opportunities" ||
-            groups[1][1].includes(view) ||
-            view === "leads") && (
+          {(view === "opportunities" || groups[1][1].includes(view)) && (
             <section aria-label="AI agents" className="agent-area">
               <header>
                 <h2>Acquisition agents</h2>
@@ -791,10 +780,10 @@ export function Crm({
                     <small>
                       {
                         [
-                          "Find leads",
-                          "Research companies",
-                          "Score opportunities",
-                          "Prepare drafts",
+                          "Run agents",
+                          "Review research",
+                          "Review scores",
+                          "View eligible leads",
                         ][i]
                       }{" "}
                       <ArrowUpRight size={14} />
@@ -817,7 +806,13 @@ export function Crm({
                     Follow-ups
                   </button>
                   <ChevronRight size={14} />
-                  <button onClick={() => navigate("leads")}>
+                  <button
+                    onClick={() =>
+                      leads.length
+                        ? activity(leads[0].id, "Meeting")
+                        : navigate("opportunities")
+                    }
+                  >
                     Meetings, proposals & outcomes
                   </button>
                 </div>

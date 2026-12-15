@@ -1,25 +1,14 @@
 # Kryntel Growth Desk
 
-Evidence-first business development workspace for Kryntel.ai. It searches public web results, lets a person review and save a source-backed prospect, tracks it through a private CRM pipeline, and can prepare an editable outreach draft for human review.
+Kryntel.ai searches public sources, researches prospective buyers, scores opportunities and prepares outreach for founder approval.
 
 ## Automated acquisition and CRM
 
-See [Operations](OPERATIONS.md) for the integrated agents, daily schedules, activity, approval, cost and reporting workflows. The manual search path below remains available.
-
-## Manual search and review
-
-- Searches public web pages through Tavily or Brave Search. It does not scrape LinkedIn, bypass access controls, or gather private contact details.
-- Displays the original source URL, title, snippet, and search date for every result. Search results are leads to review, **not verified buying intent**.
-- Requires a person to confirm the company name before saving a result. It does not seed demo companies, pipeline rows, scores, or KPI values.
-- Starts saved records as unscored and `Discovered`. Qualification scores must be based on reviewed evidence; the app does not infer a budget, intent, contact, or requirement.
-- Can generate an editable outreach draft using Gemini or OpenAI. Drafting is never sending: no email sender or automated external messaging is implemented.
-- Uses only the capabilities listed in the supplied Kryntel project brief: AI/ML, software development, IT consulting/digital transformation, business automation, and outsourcing/partnerships.
-
-## Review workflow
-
-1. Search by market and service. Include the industry or company type in the query. Open the public source before saving. The market filter does not establish a company address.
-2. In the pipeline choose **Research** or **Score**. Save a company summary grounded in the linked source, separate tentative opportunities, and add a next action. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80. Stage changes are manual. Score before advancing beyond research. Use Run research and qualification for optional AI assistance. Check every quote, summary and hypothesis before applying or saving. A service fit rating of at least 2/4 suggests the selected service for review. Use the saved lead search and score band filter to narrow the pipeline. Overview shows your daily provider attempts, including failures after quota reservation.
-3. Use the envelope on the lead to write or generate a draft. Check the source and claims. Save the draft, then open **Outreach drafts**. Editing a copy creates a separate unapproved version. Research and a score of at least 60 with service fit and requirement evidence are required to draft. Only a workspace owner can approve a saved version. The database records the reviewer and time. Approval never sends anything. Open an approved version in your mail app and record the result in Activity.
+1. Open **Lead discovery**. Enter a query, choose a market and service, and optionally narrow the search by industry and company type. Select **Search & qualify**. Owners can schedule a daily run.
+2. The agents check buyer names and demand signals against the same public result. They skip unsupported names and duplicate buyers, then research and score up to three new buyers per interactive run. Review the source links and outcomes in the results. A search market does not establish a company address.
+3. Review the summary and hypotheses in **Company research** and the evidence in **Lead qualification & opportunity**. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80.
+4. Leads with a score of at least 60, service fit of at least 2 and positive requirement evidence advance to drafting. Others stay in research. Inspect saved drafts under **Outreach**. Only a workspace owner can approve the exact version. Editing a copy creates a new unapproved version. Sending remains manual.
+5. Use **Activity & history** on a company for follow-ups, meetings, proposals and outcomes. See [Operations](OPERATIONS.md) for scheduling, limits, approval and reporting.
 
 See [milestone review](MILESTONE.md) for scope, costs, verification and remaining acceptance work.
 

@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
 import {
   orchestrate,
+  searchAndQualify,
   researchCompany,
   qualifyOpportunity,
   type Tools,
@@ -41,18 +42,10 @@ async function worker(op: string, job?: Job, p: object = {}) {
 async function run(job: Job, db?: SupabaseClient) {
   const w = job.workspace_id;
   async function dispatch(
-    op: "quota" | "existing" | "save" | "log",
+    op: "quota" | "save" | "log",
     p: Record<string, unknown> = {},
   ) {
     if (!db) return worker(op, job, p);
-    if (op === "existing") {
-      const { data, error } = await db
-        .from("leads")
-        .select("company_name")
-        .eq("workspace_id", w);
-      if (error) throw error;
-      return data.map((row) => row.company_name);
-    }
     const { data, error } = await (op === "quota"
       ? db.rpc("reserve_provider_call", { provider_name: p.provider })
       : op === "log"
@@ -70,26 +63,37 @@ async function run(job: Job, db?: SupabaseClient) {
       throw Error("Quota");
   };
   try {
+    const tools: Tools = {
+      log: async (message) => {
+        stage = message.split(" ")[0];
+        await log(message);
+      },
+      search: async (search, market) => {
+        await reserve(providers().search);
+        return searchWeb(search, market);
+      },
+      model: async (prompt, data) => {
+        await reserve(providers().ai);
+
+        return generateJson(prompt, data);
+      },
+    };
+    if (db) {
+      const { data, error } = await db
+        .from("leads")
+        .select("company_name,source_url")
+        .eq("workspace_id", w);
+      if (error) throw error;
+      return await searchAndQualify(job, data, tools, (result) =>
+        dispatch("save", result),
+      );
+    }
     const result = await orchestrate(
       job.query,
       job.market,
       job.service,
-      await dispatch("existing"),
-      {
-        log: async (message) => {
-          stage = message.split(" ")[0];
-          await log(message);
-        },
-        search: async (search, market) => {
-          await reserve(providers().search);
-          return searchWeb(search, market);
-        },
-        model: async (prompt, data) => {
-          await reserve(providers().ai);
-
-          return generateJson(prompt, data);
-        },
-      },
+      await worker("existing", job),
+      tools,
     );
     if (result) {
       stage = "Saving evidence";
@@ -102,7 +106,8 @@ async function run(job: Job, db?: SupabaseClient) {
     return { message };
   } catch (error) {
     const message =
-      error instanceof Error && error.message === "Quota"
+      (error instanceof Error && error.message === "Quota") ||
+      (error instanceof ProviderError && error.status === 429)
         ? "Provider unavailable or daily quota reached."
         : stage + " failed. Check provider availability and retry.";
     await log(message);
@@ -241,7 +246,7 @@ export async function POST(request: Request) {
   if (!data) return Response.json({ error: "Access denied" }, { status: 403 });
   try {
     const result = await run({ ...body, user_id: auth.userId }, auth.db);
-    return Response.json(result, { status: result.error ? 502 : 200 });
+    return Response.json(result, { status: "error" in result ? 502 : 200 });
   } catch {
     return Response.json(
       { error: "Check worker configuration and database migration." },
@@ -261,7 +266,7 @@ export async function GET(request: Request) {
   while (Date.now() - start < 30000 && count < 15) {
     const job = await worker("claim");
     if (!job) break;
-    if ((await run(job)).error) failed++;
+    if ("error" in (await run(job))) failed++;
     count++;
   }
   return Response.json({ count, failed }, { status: failed ? 502 : 200 });

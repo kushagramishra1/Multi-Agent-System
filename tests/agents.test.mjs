@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { orchestrate, outreachReady } from "../src/lib/agents.mts";
+import {
+  orchestrate,
+  outreachReady,
+  searchAndQualify,
+} from "../src/lib/agents.mts";
 import { dailyReport } from "../src/lib/report.mts";
 import { qualificationCriteria } from "../src/lib/qualification.mts";
 
@@ -174,4 +178,162 @@ test("Gemini numeric evidence references resolve even when the index is zero", a
     },
   ]);
   assert.equal(result.reasons[0].evidence, snippet);
+});
+
+const campaign = {
+  query: "portal",
+  market: "India",
+  service: "Software development",
+};
+test("automatic discovery deduplicates buyers, isolates failures and drafts only after qualification", async () => {
+  const names = [
+    "Existing",
+    "Saved",
+    "Alpha",
+    "Weak",
+    "Failure",
+    "Later",
+    "Alpha",
+  ];
+  const sources = names.map((company, index) => ({
+    title: company,
+    url: "https://example.invalid/" + index,
+    snippet: company + " requests a software development partner for a portal",
+  }));
+  const saved = [];
+  const trace = [];
+  const report = await searchAndQualify(
+    campaign,
+    [
+      {
+        company_name: " existing ",
+        source_url: sources[1].url + "?utm_source=x",
+      },
+    ],
+    {
+      search: async () => sources,
+      log: async () => {},
+      model: async (prompt, data) => {
+        if (data.candidates)
+          return {
+            candidates: names.map((company, index) => ({
+              company,
+              index,
+              signal: "software development partner",
+            })),
+          };
+        const { company } = data;
+        trace.push(company);
+        assert.ok(["Alpha", "Weak", "Failure"].includes(company));
+        if (data.pages) {
+          assert.equal(data.pages[0].title, company);
+          if (company === "Failure") throw Error("private provider response");
+          return {
+            summary: company + " public facts",
+            hypothesis: "Check scope",
+          };
+        }
+        assert.equal(data.summary, company + " public facts");
+        if (data.excerpts)
+          return {
+            nextAction: "Review public evidence",
+            ratings:
+              company === "Weak"
+                ? []
+                : review.ratings.map((r) => ({
+                    ...r,
+                    evidence: sources[2].snippet,
+                  })),
+          };
+        assert.equal(company, "Alpha");
+        assert.equal(data.score, 75);
+        return { subject: "Portal", body: "word ".repeat(80) };
+      },
+    },
+    async (result) => {
+      saved.push(result);
+      return true;
+    },
+  );
+  assert.deepEqual(
+    report.outcomes.map((r) => r.status),
+    ["scored", "scored", "failed"],
+  );
+  assert.equal(report.outcomes[0].qualified, true);
+  assert.equal(report.outcomes[1].qualified, false);
+  assert.equal(report.deferred, 1);
+  assert.equal(report.sources.length, 7);
+  assert.equal(trace.length, 6);
+  assert.doesNotMatch(JSON.stringify(report), /private provider response/);
+  assert.equal(saved.length, 2);
+  assert.equal(saved.find((r) => r.company === "Alpha").subject, "Portal");
+  assert.equal(saved.find((r) => r.company === "Weak").body, undefined);
+});
+
+test("a guide without a named buyer is retained as a source only", async () => {
+  const source = {
+    title: "Modernisation guide",
+    snippet: "Learn about legacy software upgrades",
+    url: "https://example.invalid/guide",
+  };
+  let calls = 0;
+  const report = await searchAndQualify(
+    campaign,
+    [],
+    {
+      search: async () => [source],
+      log: async () => {},
+      model: async () => {
+        calls++;
+        return {
+          candidates: [
+            { company: "Invented buyer", index: 0, signal: source.snippet },
+          ],
+        };
+      },
+    },
+    async () => assert.fail("Must not save"),
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual(report.sources, [source]);
+  assert.deepEqual(report.outcomes, []);
+});
+
+test("provider limits defer unstarted buyers and preserve earlier scores", async () => {
+  let calls = 0;
+  const report = await searchAndQualify(
+    campaign,
+    [],
+    {
+      search: async () =>
+        ["One", "Two", "Three"].map((company) => ({
+          title: company,
+          snippet,
+          url: "https://example.invalid/" + company,
+        })),
+      log: async () => {},
+      model: async (prompt, data) => {
+        calls++;
+        if (data.candidates)
+          return {
+            candidates: ["One", "Two", "Three"].map((company, index) => ({
+              company,
+              index,
+              signal: "software development partner",
+            })),
+          };
+        if (data.company === "Two")
+          throw Object.assign(Error("rate limit"), { status: 429 });
+        return { ...review, ratings: [] };
+      },
+    },
+    async () => true,
+  );
+  assert.equal(calls, 4);
+  assert.deepEqual(
+    report.outcomes.map((row) => row.status),
+    ["scored", "failed"],
+  );
+  assert.match(report.outcomes[1].message, /limit reached/);
+  assert.equal(report.deferred, 1);
 });

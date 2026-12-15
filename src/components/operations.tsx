@@ -156,8 +156,7 @@ export function Operations({
           activity ? "modal operations crm-activity" : "panel operations"
         }
         hidden={
-          !activity &&
-          !["discovery", "sources", "reports", "leads"].includes(view)
+          !activity && !["discovery", "sources", "reports"].includes(view)
         }
       >
         {activity && (
@@ -172,42 +171,12 @@ export function Operations({
         )}
         {!activity && view === "discovery" && (
           <>
-            <header>
-              <div>
-                <h2>Four-agent workflow</h2>
-                <p>
-                  Run all four agents for one new buyer, or schedule this search
-                  daily. Results appear in Opportunities.
-                </p>
-              </div>
-              <button
-                className="button button-primary"
-                disabled={busy || !query.trim()}
-                onClick={() =>
-                  execute(async () => {
-                    const session = (await db.auth.getSession()).data.session;
-                    const response = await fetch("/api/agents", {
-                      method: "POST",
-                      headers: {
-                        Authorization: "Bearer " + session?.access_token,
-                        "Content-Type": "application/json",
-                      },
-                      body: JSON.stringify(config),
-                    });
-                    const data = await response.json();
-                    return data.message || data.error;
-                  })
-                }
-              >
-                {busy ? "Working…" : "Run agents"}
-              </button>
-            </header>
             {owner && (
               <div className="ops-row">
                 <span>
                   {schedule
-                    ? "Daily at 03 UTC · " + schedule
-                    : "Daily discovery is off. Uses your provider quota."}
+                    ? "Daily at 08:30 IST · " + schedule
+                    : "Schedule all four agents to process one new buyer daily at 08:30 IST."}
                 </span>
                 <button
                   className="button button-outline"
@@ -240,7 +209,7 @@ export function Operations({
             {message}
           </p>
         )}
-        {(activity || view === "leads") && (
+        {activity && (
           <details open={!!activity}>
             <summary>
               Activity & opportunities · {report.due.length} follow-ups due
