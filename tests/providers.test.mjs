@@ -67,3 +67,18 @@ test("India IT support search works with only Tavily configured and never reques
   await assert.rejects(searchWeb(search, "India"), { status: 503 });
   assert.equal(calls.mock.callCount(), 1);
 });
+test("Gemini accepts fenced JSON, rejects invalid output and distinguishes network failures", async (t) => {
+  process.env.GEMINI_API_KEY = "test";
+  const results = ["```json\n{\"subject\":\"Test\"}\n```", "{bad", "null"];
+  const mock = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ choices: [{ finish_reason: "stop", message: { content: results.shift() } }] }));
+  assert.deepEqual(await generateJson("JSON", {}), { subject: "Test" });
+  await assert.rejects(generateJson("JSON", {}), /Gemini returned malformed JSON/);
+  await assert.rejects(generateJson("JSON", {}), /Gemini returned malformed JSON/);
+  mock.mock.mockImplementation(async () => { throw new DOMException("timeout", "TimeoutError"); });
+  await assert.rejects(generateJson("JSON", {}), { status: 504 });
+  mock.mock.mockImplementation(async () => { throw new TypeError("private"); });
+  await assert.rejects(generateJson("JSON", {}), /Could not connect to Gemini/);
+  mock.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  await assert.rejects(generateJson("JSON", {}), /Gemini is temporarily unavailable/);
+});

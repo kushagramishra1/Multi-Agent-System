@@ -22,3 +22,8 @@ test("draft validator enforces the requested word count and a single-line subjec
     assert.equal(validDraft({ ...draft, subject }), false);
   }
 });
+test("flag unrelated company evidence while accepting a matching domain", async () => {
+  const { sourceMentionsCompany } = await import("../src/lib/evidence.mts");
+  assert.equal(sourceMentionsCompany("Kryntel.ai", "IT", "Softura cuts costs", "https://softura.com"), false);
+  assert.equal(sourceMentionsCompany("Kryntel.ai", "IT", "Legacy systems", "https://www.kryntel.ai/"), true);
+});

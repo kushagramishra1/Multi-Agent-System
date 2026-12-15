@@ -22,3 +22,9 @@ export function validDraft(value: unknown): value is { subject: string; body: st
   const words = body.trim().split(/\s+/).length;
   return words >= 70 && words <= 120;
 }
+export function sourceMentionsCompany(company: string, title: string, snippet: string, url: string) {
+  const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const name = normalize(company);
+  const host = sourceKey(url) ? new URL(url).hostname : "";
+  return !!name && [title, snippet, host].some(field => (" " + normalize(field) + " ").includes(" " + name + " "));
+}
