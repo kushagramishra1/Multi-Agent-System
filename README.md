@@ -2,7 +2,11 @@
 
 Evidence-first business development workspace for Kryntel.ai. It searches public web results, lets a person review and save a source-backed prospect, tracks it through a private CRM pipeline, and can prepare an editable outreach draft for human review.
 
-## What this MVP does (and does not do)
+## Automated acquisition and CRM
+
+See [Operations](OPERATIONS.md) for the integrated agents, daily schedules, activity, approval, cost and reporting workflows. The manual search path below remains available.
+
+## Manual search and review
 
 - Searches public web pages through Tavily or Brave Search. It does not scrape LinkedIn, bypass access controls, or gather private contact details.
 - Displays the original source URL, title, snippet, and search date for every result. Search results are leads to review, **not verified buying intent**.
@@ -14,8 +18,8 @@ Evidence-first business development workspace for Kryntel.ai. It searches public
 ## Review workflow
 
 1. Search by market and service. Include the industry or company type in the query. Open the public source before saving. The market filter does not establish a company address.
-2. In the pipeline choose **Score**. Save a company summary grounded in the linked source, separate tentative opportunities, and add a next action. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80. Stage changes are manual. Score before advancing beyond research. Use Suggest research and score for optional AI assistance. Check every quote, summary and hypothesis before applying or saving. A service fit rating of at least 2/4 suggests the selected service for review. Use the saved lead search and priority filter to narrow the pipeline. Overview shows your daily provider attempts, including failures after quota reservation.
-3. Use the envelope on the lead to write or generate a draft. Check the source and claims. Save the draft, then open **Outreach drafts**. Editing a copy creates a separate unapproved version. Only a workspace owner can approve a saved version. The database records the reviewer and time. Approval never sends anything.
+2. In the pipeline choose **Score**. Save a company summary grounded in the linked source, separate tentative opportunities, and add a next action. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80. Stage changes are manual. Score before advancing beyond research. Use Suggest research and score for optional AI assistance. Check every quote, summary and hypothesis before applying or saving. A service fit rating of at least 2/4 suggests the selected service for review. Use the saved lead search and score band filter to narrow the pipeline. Overview shows your daily provider attempts, including failures after quota reservation.
+3. Use the envelope on the lead to write or generate a draft. Check the source and claims. Save the draft, then open **Outreach drafts**. Editing a copy creates a separate unapproved version. Only a workspace owner can approve a saved version. The database records the reviewer and time. Approval never sends anything. Open an approved version in your mail app and record the result in Activity.
 
 See [milestone review](MILESTONE.md) for scope, costs, verification and remaining acceptance work.
 
@@ -47,7 +51,7 @@ Tavily and Gemini take precedence when configured. Missing keys select the corre
 
 Supabase setup:
 
-1. On a new project, apply all four files in `supabase/migrations/` in filename order, ending with `20261215000000_provider_controls.sql`. On an existing project, apply only pending migrations.
+1. On a new project, apply all five files in `supabase/migrations/` in filename order, ending with `20261215010000_operations.sql`. Configure the worker as described in OPERATIONS.md. On an existing project, apply only pending migrations.
 2. Configure Supabase Auth's site URL and redirect allowlist for `http://localhost:3000` and the deployed app URL.
 3. Run `npm run dev` after saving the credentials. Restart an existing server after changing environment variables. Create an account in the app. A database trigger creates a private workspace for each confirmed new user. Invite/team membership administration is not included in this MVP.
 4. Confirm the account and sign in. Workspace tables use row-level security; never disable RLS or add a service-role credential to the browser.
@@ -97,7 +101,7 @@ npm run build
 
 ### Deploy on Vercel
 
-Vercel runs the app and both server routes.
+Vercel runs the app and the server routes.
 
 1. Import `kushagramishra1/Multi-Agent-System` into Vercel and keep the detected Next.js framework and repository-root settings.
 2. Add the environment variables listed above in the Vercel project settings. Do not upload `.env.local`. Leave `NEXT_PUBLIC_APP_URL` unset to use the browser origin, or set it to the final production URL.

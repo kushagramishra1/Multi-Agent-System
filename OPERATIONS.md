@@ -1,0 +1,32 @@
+# Acquisition operations
+
+## Run a campaign
+
+Sign in, enter the public search, market and service, then choose **Run agents**. A workspace owner can schedule that query daily during the 03 UTC hour. Pause to replace the saved query. Schedules start disabled.
+
+1. Discovery searches the web and ranks buyers. A buyer name and demand signal must appear in the same result. An existing company name or source is skipped. Each run targets one new company.
+2. Research searches for public business information and includes up to four related excerpts with the original. Review snippets, links, role and contact candidates against permitted sources. A matching quotation does not establish that a claim is true or current.
+3. Qualification validates quotes, calculates the seven-factor score, and compares the approved capabilities. The selected service drives scoring. Review the alternative recommendation before changing the pitch.
+4. Outreach prepares a draft when score is at least 60, service fit is at least 2 and requirement evidence is positive. If drafting fails the research stays available. Inspect **Agent run history** and rerun a failed search manually. Daily runs share existing quota limits. A full run uses up to two searches and three model calls. The scheduler claims one workspace at a time within a bounded window, up to 15 runs per invocation. Unprocessed campaigns wait for the next invocation.
+
+Use **Activity & opportunities** to record verified or rejected contacts, project details, published deadlines, follow-ups, meetings and outcomes. Confirm company and role independently. Avoid private data. Public search and model providers receive snippets that may contain professional contact information. Review provider permissions before enabling daily search.
+
+Owners approve a saved version. Open approved emails in a mail client, verify recipients and send manually. Record **Sent** against the approved version once. This records a user attestation. There is no automatic delivery, inbox sync or mailbox verification. Record a positive reply separately from a neutral reply. Completing a follow-up clears earlier reminders for that company. Later pipeline stages require an activity entry.
+
+**Daily report & validation log** exports UTC activity on demand. Current scores update as research changes. Log actual provider, database and hosting invoices as Expense entries in INR. Record payments as Revenue. Daily cash totals reflect entry dates. Provider attempts are counted separately. For conversion analysis compare recorded activity by source with the targets in section 15 of the brief.
+
+## Deployment
+
+Apply migrations in order. Provision a random 32-byte hex value as the server-only CRON_SECRET in Vercel production and local development as appropriate. Bind that same value through a privileged database connection using a parameterized query. Never commit it or expose it in a public variable.
+
+```sql
+insert into kryntel_private.worker(hash) values (sha256(convert_to($1,'UTF8')));
+```
+
+Deploy vercel.json with the application. Test the anonymous GET and POST rejection on /api/agents, then run a signed-in search. If rotating the key, remove the old hash after deploying the replacement. To stop automation pause campaigns. A rollback to older code will still require Activity for later stages under the new database rules.
+
+## Validation record, 15 December 2026
+
+Controlled tests covered unsupported claims, quote validation, scoring, draft fallback, report totals and reminders. The linked database passed a transaction with synthetic records covering rejected unapproved outreach, approval, recorded delivery, meeting, win and revenue. All fixture data was rolled back. The SQL fixture requires an existing owner and must run in a rollback-only transaction.
+
+Local live India and UK discovery attempts returned HTTP 403 from Tavily before producing evidence. No genuine buyer, contact, conversion or revenue is claimed. The previous direct provider smoke tests are recorded in MILESTONE.md. Signed-in founder validation, actual provider bills, source relevance, verified conversations and the thirty-day outcomes remain open. Export the daily reports privately and record sample size, verified buyers, false positives, meetings, proposals, payments and changes to targeting.

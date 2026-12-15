@@ -1,3 +1,5 @@
+> Historical baseline before the operations release. See [Operations](OPERATIONS.md) for current coverage and validation.
+
 # Kryntel release review ? 15 December 2026
 
 Scope follows sections 6, 13, 14, 16 and 17 of the revised client acquisition brief. Phase 1 has passed direct provider smoke tests. Signed-in production acceptance remains open.

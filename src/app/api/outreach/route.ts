@@ -60,11 +60,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Provide a company, source evidence, and a service from Kryntel's approved capabilities." }, { status: 400 });
   }
 
+  const format = ["LinkedIn message","Follow-up","Proposal outline","Discovery call talking points"].find(f=>f===requestBody.format) || "first-contact business email";
   const review = requestBody.task === "review";
   try {
     const limit = await reserveCall(auth.db, provider);
     if (limit) return limit;
-    const generated = await generateJson(review ? reviewInstructions : "Draft one concise, respectful first-contact business email for a human to review. Kryntel.ai is an IT services company. Only discuss the supplied Kryntel service and supplied source evidence. Never claim the recipient is buying, has a need, budget, deadline, or project unless the evidence explicitly says so. Do not invent personal details or results. If the evidence only suggests a possible need, frame it as a question, not a fact. Include a short subject and a 70-120 word body. Do not add a sender identity or fabricated contact details. Return JSON with string fields subject and body. This is a draft only; it will not be sent.", {
+    const generated = await generateJson(review ? reviewInstructions : "Draft one concise, respectful " + format + " for a human to review. Kryntel.ai is an IT services company. Only discuss the supplied Kryntel service and supplied source evidence. Never claim the recipient is buying, has a need, budget, deadline, or project unless the evidence explicitly says so. Do not invent personal details or results. If the evidence only suggests a possible need, frame it as a question, not a fact. Include a short subject and a 70-120 word body. Do not add a sender identity or fabricated contact details. Return JSON with string fields subject and body. This is a draft only; it will not be sent.", {
       company: input.company,
       selectedKryntelService: input.service,
       approvedKryntelServiceScope: serviceDetails[input.service as (typeof services)[number]],

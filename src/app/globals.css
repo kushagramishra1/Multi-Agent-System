@@ -329,3 +329,17 @@ a { color: inherit; }
 .auth-modal .auth-toggle:hover { text-decoration: underline; }
 .auth-modal .auth-message { font-size: 13px; }
 .auth-modal .modal-subtitle { overflow-wrap: anywhere; }
+.operations { padding:24px; margin:22px 0; overflow-wrap:anywhere; color:#19304c; font-size:14px }
+.operations header,.ops-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:14px}
+.operations h2 {font-size:19px;letter-spacing:-.4px}
+.operations p,.operations pre {font:inherit;line-height:1.6;color:#536782;margin:8px 0;white-space:pre-wrap}
+.operations header p {max-width:65ch}
+.operations details {border-top:1px solid #dbe4ec;padding:14px 0}
+.operations summary {font-weight:650;cursor:pointer}
+.operations details[open]>summary {margin-bottom:16px}
+.ops-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px}
+.ops-grid>div {max-height:550px;overflow:auto;padding:4px}
+.operations .field {display:grid;gap:6px;margin:12px 0}
+.operations :is(select,textarea,input) {width:100%;padding:10px;border-radius:9px;border:1px solid #d6e0eb;background:white;font:inherit;color:inherit;min-width:0}
+.operations a {color:#2254c5}
+.operations article,.operations pre {padding:16px;border-radius:12px;background:#f4f8ff}
