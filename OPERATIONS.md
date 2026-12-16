@@ -1,3 +1,5 @@
+> Historical V1 operating notes. V2 setup, limits, approval gates and deployment instructions in [docs](docs/ARCHITECTURE.md) supersede these notes.
+
 # Acquisition operations
 
 ## Run a campaign

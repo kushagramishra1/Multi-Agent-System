@@ -49,3 +49,11 @@ export async function reserveCall(db: SupabaseClient, provider: string) {
   if (data !== true) return Response.json({ error: "Daily provider limit reached. Try again tomorrow (UTC)." }, { status: 429 });
   return null;
 }
+
+import { sessionProviders, ProviderError } from "./providers.mts";
+export function authorizedProviders(auth:{userId:string;db:SupabaseClient}){
+  return sessionProviders(auth.userId,async provider=>{
+    const limit=await reserveCall(auth.db,provider);
+    if(limit)throw new ProviderError(limit.status,(await limit.json()).error);
+  });
+}

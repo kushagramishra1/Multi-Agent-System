@@ -18,14 +18,15 @@ import {
   providerFailure,
   ProviderError,
   providers,
-  searchWeb,
-  generateJson,
+  sessionProviders,
 } from "@/lib/providers.mts";
 
+import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
 export const maxDuration = 240;
 type Job = {
   workspace_id: string;
   user_id: string;
+  maxResults?:number;
   query: string;
   market: string;
   service: string;
@@ -65,35 +66,32 @@ async function run(job: Job, db?: SupabaseClient) {
     await dispatch("log", { message });
   };
   let stage = "Discovery";
+  const started=Date.now();
   const reserve = async (provider: string | null) => {
     if (!provider || !(await dispatch("quota", { provider })))
       throw Error("Quota");
   };
   try {
     const tools: Tools = {
+      version:process.env.QUALIFICATION_VERSION==="v2"?"v2":"v1",
       log: async (message) => {
         stage = message.split(" ")[0];
         await log(message);
       },
-      search: async (search, market) => {
-        await reserve(providers().search);
-        return searchWeb(search, market);
-      },
-      model: async (prompt, data) => {
-        await reserve(providers().ai);
-
-        return generateJson(prompt, data);
-      },
+      ...sessionProviders(job.user_id + ":" + w, reserve),
     };
+    await log("Search started | "+job.market+" | "+job.service+" | "+job.query);
     if (db) {
       const { data, error } = await db
         .from("leads")
         .select("company_name,source_url")
         .eq("workspace_id", w);
       if (error) throw error;
-      return await searchAndQualify(job, data, tools, (result) =>
+      const report=await searchAndQualify(job, data, tools, (result) =>
         dispatch("save", result),
       );
+      await log("Search finished in "+(Date.now()-started)+" ms").catch(()=>{});
+      return report;
     }
     const result = await orchestrate(
       job.query,
@@ -147,16 +145,9 @@ export async function POST(request: Request) {
         throw new ProviderError(limit.status, (await limit.json()).error);
     }
     const tools: Tools = {
+      version:process.env.QUALIFICATION_VERSION==="v2"?"v2":"v1",
       log: async () => {},
-      search: async (search, market) => {
-        if (!providers().search) return [];
-        await quota(providers().search);
-        return searchWeb(search, market);
-      },
-      model: async (prompt, data) => {
-        await quota(providers().ai);
-        return generateJson(prompt, data);
-      },
+      ...sessionProviders(auth.userId + ":" + lead.workspace_id, quota),
     };
     try {
       const company = lead.company_name;
@@ -313,7 +304,8 @@ export async function POST(request: Request) {
   if (
     typeof body?.query !== "string" ||
     !body.query.trim() ||
-    body.query.length > 240 ||
+    body.query.length > 240 || !buildDiscoverySearch(body.query,body.market,body.service) ||
+    (body.maxResults!==undefined && (!Number.isInteger(body.maxResults)||body.maxResults<1||body.maxResults>10)) ||
     typeof body.workspace_id !== "string"
   )
     return Response.json(

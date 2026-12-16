@@ -1,8 +1,8 @@
-import { providers, searchWeb, providerFailure } from "@/lib/providers.mts";
+import { providers, providerFailure } from "@/lib/providers.mts";
 import { NextResponse } from "next/server";
 import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
 import { markets, services } from "@/lib/services";
-import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
+import { verifyBearerUser, authorizedProviders } from "@/lib/server-auth";
 
 export async function POST(request: Request) {
   const auth = await verifyBearerUser(request);
@@ -41,9 +41,8 @@ export async function POST(request: Request) {
   if (!search) return NextResponse.json({ error: "The search criteria are invalid." }, { status: 400 });
 
   try {
-    const limit = await reserveCall(auth.db, provider);
-    if (limit) return limit;
-    const results = await searchWeb(search, market);
+    const tools=authorizedProviders(auth);
+    const results = await tools.search(search, market);
     return NextResponse.json({ results, discoveredAt: new Date().toISOString() });
   } catch (error) {
     return providerFailure(error);

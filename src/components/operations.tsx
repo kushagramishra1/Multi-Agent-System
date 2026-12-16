@@ -5,6 +5,7 @@ import { sourceKey } from "@/lib/evidence.mts";
 import { dailyReport } from "@/lib/report.mts";
 
 type Lead = {
+  revision?:number;
   id: string;
   company_name: string;
   source_url: string;
@@ -28,7 +29,7 @@ type Props = {
   user: string;
   owner: boolean;
   leads: Lead[];
-  drafts: { id: string; subject: string; lead_id: string; status: string }[];
+  drafts: { revision?:number;superseded?:boolean; id: string; subject: string; lead_id: string; status: string }[];
   query: string;
   market: string;
   service: string;
@@ -181,7 +182,7 @@ export function Operations({
                 <span>
                   {schedule
                     ? "Daily at 08:30 IST · " + schedule
-                    : "Schedule all four agents to process one new buyer daily at 08:30 IST."}
+                    : "Schedule research and scoring for one new buyer daily at 08:30 IST."}
                 </span>
                 <button
                   className="button button-outline"
@@ -366,7 +367,7 @@ export function Operations({
                         {drafts
                           .filter(
                             (d) =>
-                              d.lead_id === lead?.id && d.status === "approved",
+                              d.lead_id === lead?.id && !d.superseded && d.revision===lead?.revision && d.status === "approved",
                           )
                           .map((d) => (
                             <option key={d.id} value={d.id}>

@@ -39,6 +39,7 @@ import type { Entry } from "./operations";
 import { services, markets } from "@/lib/services";
 import { getSupabaseClient } from "@/lib/supabase";
 import { sourceKey } from "@/lib/evidence.mts";
+import { ready } from "@/lib/grounded.mts";
 import { outreachReady } from "@/lib/agents.mts";
 
 const screens = {
@@ -137,7 +138,7 @@ const label = (s: string) =>
   s.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const eligible = (l: Lead) =>
   !["lost", "won"].includes(l.status) &&
-  outreachReady(l.research_facts, l.lead_score, l.score_reasons);
+  ready(l) && outreachReady(l.research_facts, l.lead_score, l.score_reasons);
 const country = (l: Lead) =>
   l.country ||
   markets.slice(1).find((m) => l.description.startsWith(m + " ")) ||

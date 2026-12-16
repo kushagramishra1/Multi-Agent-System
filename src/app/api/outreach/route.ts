@@ -1,18 +1,19 @@
 import {
   providers,
-  generateJson,
+
   providerFailure,
   ProviderError,
 } from "@/lib/providers.mts";
 import {
-  outreachContext,
+
   outreachReady,
-  prepareOutreach,
+
 } from "@/lib/agents.mts";
+import { ready, compose } from "@/lib/grounded.mts";
 import { sourceKey } from "@/lib/evidence.mts";
 import { NextResponse } from "next/server";
 import { services } from "@/lib/services";
-import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
+import { verifyBearerUser, authorizedProviders } from "@/lib/server-auth";
 
 type OutreachInput = {
   company?: unknown;
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          "Configure Gemini or OpenAI to generate suggestions. No message was sent.",
+          "Configure Gemini or Groq to generate suggestions. No message was sent.",
       },
       { status: 503 },
     );
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
   const { data: lead, error } = await auth.db
     .from("leads")
     .select(
-      "company_name,source_title,source_url,source_snippet,service,research_facts,research_hypothesis,lead_score,score_reasons,intelligence,next_action,status",
+      "company_name,source_title,source_url,source_snippet,service,research_facts,research_hypothesis,lead_score,score_reasons,intelligence,next_action,status,verified_by,verified_until,gate_reasons",
     )
     .eq("id", leadId)
     .abortSignal(AbortSignal.timeout(10000))
@@ -114,7 +115,7 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   if (
-    !outreachReady(lead.research_facts, lead.lead_score, lead.score_reasons) ||
+    !ready(lead) || !outreachReady(lead.research_facts, lead.lead_score, lead.score_reasons) ||
     ["won", "lost"].includes(lead.status)
   )
     return NextResponse.json(
@@ -145,26 +146,8 @@ export async function POST(request: Request) {
         { error: "Could not check communication history." },
         { status: 503 },
       );
-    const limit = await reserveCall(auth.db, provider);
-    if (limit) return limit;
-    const generated = await prepareOutreach(generateJson, format, {
-      ...outreachContext(
-        input.company,
-        input.service,
-        lead.research_facts,
-        lead.research_hypothesis,
-        {
-          score: lead.lead_score,
-          reasons: lead.score_reasons,
-          nextAction: lead.next_action,
-          intel: lead.intelligence,
-        },
-      ),
-      sourceTitle: input.sourceTitle,
-      sourceUrl: input.sourceUrl,
-      sourceEvidenceUntrusted: input.evidence,
-      history,
-    });
+    const tools=authorizedProviders(auth);
+    const generated = await compose(tools.model,format,lead,history);
     return NextResponse.json({ ...generated, status: "draft" });
   } catch (error) {
     if (error instanceof Error && error.message === "Invalid draft")
