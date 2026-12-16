@@ -49,29 +49,25 @@ Live discovery, CRM persistence, and AI drafts require an authenticated Supabase
 
 ## Account email and password recovery
 
-Password sign-in checks the supplied password and sends no email. Existing users can choose email sign-in, request a password reset, or resend a pending signup confirmation. A confirmed account will not receive another signup confirmation. The form accepts the newest code or the email link. Only the recovery flow opens the password editor.
+Sign in with a password using the full email or its unique prefix before @. Password login never requests an email code. Signup and recovery use six-digit codes. Only recovery opens the password editor. Sign-in never creates a new account.
 
-1. Connect [Resend through Supabase Marketplace](https://supabase.com/partners/catalog/resend?tab=resend) or use an existing custom SMTP provider with a verified sending domain. Default Supabase delivery is restricted to team addresses. Check provider delivery logs, bounce suppression and Supabase Auth logs if mail does not arrive.
-2. Under Authentication > URL Configuration allow https://multi-agent-system-olive.vercel.app and the required local development origin. Set the production site URL to the deployed domain.
-3. Under Authentication > Emails, copy the HTML in supabase/templates/confirmation.html, recovery.html and magic_link.html into Confirm signup, Reset password and Magic Link respectively. Keep email confirmation enabled. The one-time code requires the {{ .Token }} template variable. Deploying application code alone does not change Supabase templates.
-4. Alternatively, use the local utility below after connecting SMTP. It checks configuration without printing credentials. The apply command replaces the three template bodies and adds the production origin while preserving other allowed redirects. Use a temporary Supabase personal access token in the ignored .env file only. Remove and revoke it afterwards. Never put it in Vercel or a public client variable.
+Username login requires the username_login migration and a random 32-byte hex LOGIN_LOOKUP_KEY in the server environment. Store only the SHA-256 digest of its UTF-8 text in login_private.lookup_key.digest. Never prefix this variable with NEXT_PUBLIC_.
 
-```powershell
-node --env-file=.env --env-file=.env.local scripts/configure-auth-email.mjs
-node --env-file=.env --env-file=.env.local scripts/configure-auth-email.mjs --apply
-```
-
-To configure Resend directly instead of using Marketplace, set SUPABASE_OTP to your sending-only Resend API key and RESEND_FROM_EMAIL to an address on the verified domain. Supply these alongside the temporary SUPABASE_ACCESS_TOKEN in the local ignored environment. The following command updates the linked project's SMTP settings, three templates and redirect allowlist. It keeps the current Resend sender if RESEND_FROM_EMAIL is omitted. Run only for the intended project.
+1. Keep the existing Gmail SMTP configuration in Supabase. Check Supabase Auth logs and the sender mailbox if delivery fails.
+2. Under Authentication > URL Configuration, keep the deployed domain and required local development origin allowed.
+3. Under Authentication > Emails, copy the HTML in supabase/templates/confirmation.html, recovery.html, magic_link.html and reauthentication.html into Confirm signup, Reset password, Magic Link and Reauthentication respectively. Keep email confirmation enabled and set email OTP length to 6. The one-time code requires the {{ .Token }} template variable. Deploying application code alone does not change Supabase templates.
+4. Alternatively, use the local utility below after connecting SMTP. It checks configuration without printing credentials. The apply command sets six-digit codes, updates all four template bodies and subjects and leaves SMTP and redirects unchanged with --otp-only. Use a temporary Supabase personal access token in the ignored .env file only. Remove and revoke it afterwards. Never put it in Vercel or a public client variable.
 
 ```powershell
-node --env-file=.env --env-file=.env.local scripts/configure-auth-email.mjs --apply --resend
+node --env-file=.env --env-file=.env.local scripts/configure-auth-email.mjs --otp-only
+node --env-file=.env --env-file=.env.local scripts/configure-auth-email.mjs --apply --otp-only
 ```
 
-SUPABASE_OTP is the Resend SMTP password for this setup utility. Supabase issues and verifies the user codes. The application does not need the SMTP password or a management token at runtime. Remove the temporary management token and revoke it after use.
+Avoid the --resend flag because it replaces Gmail SMTP. Supabase issues and verifies the user codes. The application does not need the SMTP password or a management token at runtime. Remove the temporary management token and revoke it after use.
 
 If you close the dialog after requesting a code, select the same action again, enter the recipient address and choose **I already have a code**. The resend button requests a new email after the cooldown.
 
-Test with an approved inbox. Confirm signup, try password and email sign-in separately, request a reset, verify the latest code, update the password and sign in again. Check that expired codes fail. A successful email request alone does not confirm inbox delivery.
+Test with an approved inbox. Confirm signup, try username and email password sign-in, request a reset, verify the latest code, update the password and sign in again. Check that expired codes fail. A successful email request alone does not confirm inbox delivery.
 
 ## Quality checks
 

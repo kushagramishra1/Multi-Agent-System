@@ -20,21 +20,31 @@ async function config(changes) {
   return response.json();
 }
 const templates = {};
-for (const kind of ["confirmation", "recovery", "magic_link"]) {
+const subjects = {
+  confirmation: "Your Kryntel.ai signup code",
+  recovery: "Your Kryntel.ai password reset code",
+  magic_link: "Your Kryntel.ai sign-in code",
+  reauthentication: "Your Kryntel.ai password change code",
+};
+for (const [kind, subject] of Object.entries(subjects)) {
+  templates["mailer_subjects_" + kind] = subject;
   const path = new URL("../supabase/templates/" + kind + ".html", import.meta.url);
   templates["mailer_templates_" + kind + "_content"] = readFileSync(path, "utf8");
 }
 const origin = "https://multi-agent-system-olive.vercel.app";
+const otpOnly = process.argv.includes("--otp-only");
 const useResend = process.argv.includes("--resend");
-if (useResend && !process.argv.includes("--apply")) {
+if (useResend && (otpOnly || !process.argv.includes("--apply"))) {
   throw new Error("Use --apply --resend to set SMTP and templates together.");
 }
 let settings = await config();
+const smtp = c => [c.smtp_host, c.smtp_port, c.smtp_admin_email, c.smtp_sender_name, c.smtp_user];
+const originalSMTP = smtp(settings);
 if (process.argv.includes("--apply")) {
   if (project !== "vthfydpqudfrmampwqae") throw new Error("Unexpected Supabase project.");
   const urls = new Set((settings.uri_allow_list || "").split(",").map(s => s.trim()).filter(Boolean));
   urls.add(origin);
-  const changes = { ...templates, uri_allow_list: [...urls].join(",") };
+  const changes = { ...templates, mailer_otp_length: 6, ...(!otpOnly && { uri_allow_list: [...urls].join(",") }) };
   if (useResend) {
     const key = process.env.SUPABASE_OTP?.trim();
     const sender = process.env.RESEND_FROM_EMAIL?.trim() ||
@@ -56,13 +66,16 @@ if (process.argv.includes("--apply")) {
   settings = await config();
 }
 const result = {
+  sixDigits: settings.mailer_otp_length === 6,
   customSMTP: Boolean(settings.smtp_host && settings.smtp_admin_email && settings.smtp_user),
   ...(useResend && { resend: settings.smtp_host === "smtp.resend.com" &&
     settings.smtp_user === "resend" && Number(settings.smtp_port) === 465 }),
   confirmationRequired: settings.mailer_autoconfirm === false,
-  productionRedirect: settings.site_url?.replace(/\/$/, "") === origin ||
-    settings.uri_allow_list?.split(",").some(s => s.trim().replace(/\/$/, "") === origin),
-  ...Object.fromEntries(Object.keys(templates).map(k => [k, settings[k]?.includes("{{ .Token }}") === true])),
+  ...(!useResend && { smtpPreserved: smtp(settings).every((v, i) => v === originalSMTP[i]) }),
+  ...(!otpOnly && { productionRedirect: settings.site_url?.replace(/\/$/, "") === origin ||
+    settings.uri_allow_list?.split(",").some(s => s.trim().replace(/\/$/, "") === origin) }),
+  ...Object.fromEntries(Object.entries(templates).map(([k, value]) =>
+    [k, settings[k]?.replaceAll("\r\n", "\n").trim() === value.replaceAll("\r\n", "\n").trim()])),
 };
 console.log(result);
 if (!Object.values(result).every(Boolean)) process.exitCode = 1;

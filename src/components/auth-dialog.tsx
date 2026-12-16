@@ -2,14 +2,13 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
-import { authError, requestEmail, verifyEmailCode, type Challenge } from "@/lib/auth-email.mts";
+import { authError, duplicateEmail, passwordLogin, requestEmail, signupAlreadyRegistered, verifyEmailCode, type Challenge } from "@/lib/auth-email.mts";
 
 const screens = {
   password: ["Welcome back", "Sign in"],
   register: ["Create your workspace", "Create account"],
-  recovery: ["Forgot password?", "Send reset email"],
-  signup: ["Confirm your account", "Resend confirmation"],
-  email: ["Sign in with email", "Send sign-in email"],
+  recovery: ["Forgot password?", "Send reset code"],
+  signup: ["Confirm your account", "Resend signup code"],
   verify: ["Check your inbox", "Verify code"],
   reset: ["Choose a new password", "Update password"],
 } as const;
@@ -24,7 +23,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
   const [workspace, setWorkspace] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [challenge, setChallenge] = useState<Challenge>("email");
+  const [challenge, setChallenge] = useState<Challenge>("signup");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(initialMessage);
@@ -38,6 +37,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
   }, [wait]);
 
   function change(next: Screen) {
+    if (screen === "password" && !email.includes("@")) setEmail("");
     setMessage("");
     setPassword("");
     setConfirm("");
@@ -61,7 +61,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
         process.env.NEXT_PUBLIC_APP_URL || window.location.origin);
       if (error) return setMessage(authError(error));
       checkInbox(challenge);
-      setMessage("Request accepted. Use the newest email.");
+      setMessage("Use the code in the newest email.");
     } catch {
       setMessage("Could not reach the authentication service. Try again.");
     } finally {
@@ -97,8 +97,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
         return;
       }
       if (screen === "password") {
-        const { error } = await auth.signInWithPassword({ email: address, password });
-        if (error) setMessage(authError(error));
+        setMessage(await passwordLogin(auth, address, password));
         return;
       }
       if (screen === "register") {
@@ -109,6 +108,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
           },
         });
         if (error) return setMessage(authError(error));
+        if (!data.session && signupAlreadyRegistered(data.user)) return setMessage(duplicateEmail);
         if (!data.session) checkInbox("signup");
         return;
       }
@@ -122,7 +122,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
     }
   }
 
-  const sending = screen === "recovery" || screen === "signup" || screen === "email";
+  const sending = screen === "recovery" || screen === "signup";
   return <div className="modal-backdrop">
     <section className="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       {screen !== "reset" && <button className="modal-close" disabled={busy} onClick={onClose} aria-label="Close">&times;</button>}
@@ -131,29 +131,31 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
       <h2 id="auth-title">{title}</h2>
       <p className="modal-subtitle">
         {!client ? "Sign-in is unavailable until Supabase is configured."
-          : screen === "verify" ? "If eligible, " + email + " will receive an email. Enter the code below or open the link in that email. Check spam if it is missing."
+          : screen === "verify" ? "Check " + email + " for a 6-digit code. Check spam if it is missing."
           : screen === "reset" ? "Updating the password for " + recoveryEmail
-          : screen === "recovery" ? "Use your registered address to recover your account."
-          : screen === "email" ? "For existing accounts only."
-          : screen === "register" ? "Use a work email you can access."
+          : screen === "recovery" ? "Enter your account email. We will send a 6-digit code so you can choose a new password."
+          : screen === "register" ? "We will email you a 6-digit code to verify your work email."
           : screen === "signup" ? "Use the email from your original signup."
-          : "Access your private workspace."}
+          : "Your username is the part before @ in your email. If shared, use your full email."}
       </p>
       <form onSubmit={submit} className="auth-form">
         {screen === "register" && <label className="field">Workspace name
           <input autoComplete="organization" value={workspace} maxLength={100} onChange={e => setWorkspace(e.target.value)} />
         </label>}
-        {screen !== "verify" && screen !== "reset" && <label className="field">Work email
+        {screen === "password" && <label className="field">Username or email
+          <input autoComplete="username" autoCapitalize="none" value={email} onChange={e => setEmail(e.target.value)} disabled={busy} required />
+        </label>}
+        {(sending || screen === "register") && <label className="field">Work email
           <input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} disabled={busy} required />
         </label>}
-        {screen === "verify" && <label className="field">Email code
-          <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" title="Enter 6 to 10 digits"
+        {screen === "verify" && <label className="field">6-digit code
+          <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="Enter exactly 6 digits"
             value={token} onChange={e => setToken(e.target.value.replace(/\s/g, ""))} required />
         </label>}
         {(screen === "password" || screen === "register" || screen === "reset") && <label className="field">
           {screen === "reset" ? "New password" : "Password"}
           <input type="password" autoComplete={screen === "password" ? "current-password" : "new-password"}
-            minLength={screen === "password" ? 1 : 8} value={password} onChange={e => setPassword(e.target.value)} required />
+            minLength={screen === "password" ? 1 : 8} disabled={busy} value={password} onChange={e => setPassword(e.target.value)} required />
         </label>}
         {screen === "reset" && <label className="field">Confirm new password
           <input type="password" autoComplete="new-password" minLength={8} value={confirm} onChange={e => setConfirm(e.target.value)} required />
@@ -165,8 +167,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
       {message && <p className="auth-message" role="status">{message}</p>}
       {screen === "password" && <>
         <button className="auth-toggle" disabled={busy} onClick={() => change("recovery")}>Forgot password?</button>
-        <button className="auth-toggle" disabled={busy} onClick={() => change("email")}>Sign in with email code or link</button>
-        <button className="auth-toggle" disabled={busy} onClick={() => change("signup")}>Resend confirmation email</button>
+        <button className="auth-toggle" disabled={busy} onClick={() => change("signup")}>Resend signup code</button>
         <button className="auth-toggle" disabled={busy} onClick={() => change("register")}>New here? Create an account</button>
       </>}
       {sending && <button className="auth-toggle" disabled={busy} onClick={() => {
@@ -176,7 +177,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
         change("verify");
       }}>I already have a code</button>}
       {screen === "verify" && <button className="auth-toggle" disabled={busy || wait > 0} onClick={resend}>
-        {wait ? "Request another email in " + wait + "s" : "Request another email"}
+        Resend code{wait ? " in " + wait + "s" : ""}
       </button>}
       {screen !== "password" && screen !== "reset" &&
         <button className="auth-toggle" disabled={busy} onClick={() => change("password")}>Back to sign in</button>}
