@@ -1,4 +1,4 @@
-import { qualificationCriteria } from "./qualification.mts";
+import { qualificationCriteria,rubrics } from "./qualification.mts";
 
 export const reviewInstructions = [
   "Review only the supplied public evidence. Do not infer budgets, contacts or projects.",
@@ -7,6 +7,7 @@ export const reviewInstructions = [
   "Give a practical verification step in nextAction. Never suggest sending without human approval.",
   "ratings is an array of {criterion,rating,excerptId}. Omit unsupported criteria. Use [] if there is no support.",
   "Each rating is an integer from 1 (weak) to 4 (explicit). Set excerptId to the integer id of one supporting excerpt from the excerpts list. Never invent IDs.",
+  "Rubric from 1 to 4, use zero by omission when unknown: "+ qualificationCriteria.map(({id},i)=>id+" "+rubrics[i]).join("; "),
   "Allowed criteria: " + qualificationCriteria.map(item => item.id).join(", "),
 ].join(" ");
 

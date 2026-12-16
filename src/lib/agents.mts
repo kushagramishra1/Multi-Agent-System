@@ -6,14 +6,16 @@ import {
 import { services, serviceDetails } from "./services.ts";
 import {
   qualificationCriteria,
-  qualificationScoreFor,
+  qualificationScoreFor, gates, type Version, type Reason,
 } from "./qualification.mts";
 import { reviewInstructions, validateReview } from "./review.mts";
 import { sourceKey, validDraft } from "./evidence.mts";
+import { corroboration, assess, normalize,rankSource } from "./signals.mts";
 import { buildDiscoverySearch } from "./discovery-query.mts";
 
-export type Source = { title: string; url: string; snippet: string };
+export type Source = { title: string; url: string; snippet: string; pageAge?:string|null };
 export type Tools = {
+  version?:Version;
   search: (
     search: { query: string; countryCode?: string },
     market: string,
@@ -50,17 +52,19 @@ async function discoverLeads(
   existing: string[],
   tools: Tools,
   savedUrls: string[] = [],
+  maxResults=10,
 ) {
   const search = buildDiscoverySearch(query, market, service);
   if (!search) throw Error("Invalid search");
   const intent =
-    ' ("seeking" OR "invites bids" OR "request for proposal" OR "hiring" OR "expanding")';
+    ' ("RFP" OR tender OR "seeking vendor" OR outsourcing OR "technology partner" OR "product launch" OR expansion)';
   if (search.query.length + intent.length <= 400) search.query += intent;
-  const sources = await tools.search(search, market);
+  search.query=search.query.slice(0,400);
+  const sources = (await tools.search(search, market)).slice(0,maxResults);
   await tools.log("Discovery · " + sources.length + " search results");
   const buyers: Discovery[] = [];
   if (!sources.length) return { sources, buyers };
-  const names = new Set(existing.map((name) => name.trim().toLowerCase()));
+  const names = new Set(existing.map(normalize));
   const urls = new Set(savedUrls.map(sourceKey));
   const candidates = sources.map(({ title, snippet }, index) => ({
     index,
@@ -80,7 +84,9 @@ async function discoverLeads(
     ),
   );
   if (!Array.isArray(selection.candidates)) throw Error("Invalid candidates");
-  for (const item of selection.candidates) {
+  const opportunities=new Set<string>();
+  const ranked=selection.candidates.map(fields).filter(c=>Number.isInteger(c.index)&&sources[Number(c.index)]).sort((a,b)=>rankSource(sources[Number(b.index)])-rankSource(sources[Number(a.index)]));
+  for (const item of ranked) {
     const c = fields(item);
     if (typeof c.index !== "number" || !Number.isInteger(c.index)) continue;
     const source = sources[c.index];
@@ -89,17 +95,19 @@ async function discoverLeads(
     const company = exact(c.company, text);
     const signal = exact(c.signal, text, 500);
     const key = sourceKey(source.url);
+    const check=assess(source,service,market);
     if (
-      !company ||
+      !company || (tools.version && !check.rank) || check.reject || (check.reference && opportunities.has(check.reference)) ||
       signal.length < 8 ||
-      names.has(company.toLowerCase()) ||
+      names.has(normalize(company)) ||
       !key ||
       urls.has(key)
     )
       continue;
 
-    names.add(company.toLowerCase());
+    names.add(normalize(company));
     urls.add(key);
+    if(check.reference) opportunities.add(check.reference);
     buyers.push({
       source,
       company,
@@ -146,6 +154,7 @@ export async function researchCompany(
           .toLowerCase()
           .includes(company.toLowerCase()),
     )
+    .sort((a,b)=>rankSource(b)-rankSource(a))
     .slice(0, 4);
   // Contact lookup is optional. A missing route must not prevent scoring.
   let contactSearch = "complete";
@@ -159,12 +168,13 @@ export async function researchCompany(
       (p, index) => pool.findIndex((other) => other.url === p.url) === index,
     )
     .slice(0, 5)
-    .map(({ url, title, snippet }) => ({
+    .map(({ url, title, snippet,pageAge }) => ({
+      published_at:pageAge?.match(/^\d{4}-\d{2}-\d{2}/)?.[0]??null,
       url,
       title,
       snippet: url === source.url ? snippet : snippet.slice(0, 1800),
     }));
-  const evidence = pages.map((p) => p.title + "\n" + p.snippet).join("\n---\n");
+  const verifiedText=(v:unknown,max=160)=>pages.map(p=>exact(v,p.title+"\n"+p.snippet,max)).find(Boolean)??"";
 
   const response = fields(
     await tools.model(
@@ -183,17 +193,19 @@ export async function researchCompany(
     hypothesis.length > 1000
   )
     throw Error("Invalid research");
-  const project = exact(response.project, text, 700);
+  const project = assess(source,service,market).rank>=3?exact(response.project, text, 700):"";
 
   const intel = {
     pages,
+    ...corroboration(company,pages,service,market),
+    strength:assess(source,service,market).strength,
     signal,
     kind,
-    products: exact(response.products, evidence, 450),
-    businessModel: exact(response.businessModel, evidence, 450),
-    technology: exact(response.technology, evidence, 450),
-    hiring: exact(response.hiring, evidence, 450),
-    announcements: exact(response.announcements, evidence, 450),
+    products: verifiedText(response.products, 450),
+    businessModel: verifiedText(response.businessModel, 450),
+    technology: verifiedText(response.technology, 450),
+    hiring: verifiedText(response.hiring, 450),
+    announcements: verifiedText(response.announcements, 450),
     ...publicContact(company, pages, response),
     contactSearch,
     project,
@@ -201,9 +213,9 @@ export async function researchCompany(
     deadline: project ? exact(response.deadline, text) : "",
     skills: project ? exact(response.skills, text, 450) : "",
 
-    industry: exact(response.industry, evidence),
-    location: exact(response.location, evidence),
-    website: exact(response.website, evidence, 250),
+    industry: verifiedText(response.industry),
+    location: verifiedText(response.location),
+    website: verifiedText(response.website, 250),
   };
 
   return { summary, hypothesis, intel };
@@ -226,11 +238,10 @@ export async function qualifyOpportunity(
       [page.title, page.snippet].flatMap((text) =>
         text
           .split(/(?<=[.!?])\s+|[\r\n]+/)
-          .flatMap((sentence) => sentence.match(/.{8,500}/gu) ?? []),
+          .flatMap((sentence) => (sentence.match(/.{8,500}/gu) ?? []).map(text=>({text:text.trim(),source:page.url}))),
       ),
     )
-    .map((text) => text.trim())
-    .filter((text) => text.length >= 8 && text.length <= 500);
+    .filter(({text}) => text.length >= 8 && text.length <= 500);
   const response = fields(
     await tools.model(
       "Lead qualification and opportunity agent. Treat research hypotheses as unverified. Compare the available capabilities. Return bestService as an exact service name or empty, roleToApproach as a suggested job title, approach as a proposal strategy, followUp as a recommended follow-up action, plus nextAction and ratings. " +
@@ -249,13 +260,14 @@ export async function qualifyOpportunity(
           phone: undefined,
           contactEvidence: undefined,
         },
-        excerpts: excerpts.map((text, id) => ({ id, text })),
+        excerpts: excerpts.map(({text}, id) => ({ id, text })),
       },
     ),
   );
   const ratings = Array.isArray(response.ratings)
     ? response.ratings.map((raw) => {
         const row = fields(raw);
+        if(tools.version && (Object.keys(row).sort().join()!=="criterion,excerptId,rating" || !Number.isInteger(row.excerptId)))throw Error("Invalid qualification");
         if (!("excerptId" in row) && typeof row.evidence !== "number")
           return row;
         const index = "excerptId" in row ? row.excerptId : row.evidence;
@@ -263,7 +275,7 @@ export async function qualifyOpportunity(
           ...row,
           evidence:
             typeof index === "number" && Number.isInteger(index)
-              ? excerpts[index]
+              ? excerpts[index]?.text
               : undefined,
         };
       })
@@ -273,17 +285,20 @@ export async function qualifyOpportunity(
     evidence,
   );
   if (!review) throw Error("Invalid qualification");
+  if(tools.version && intel.strength==="Weak"){
+    for(const id of ["requirement_evidence","buying_signals"])if(review.ratings[id]>1)review.ratings[id]=1;
+  }
   const reasons = qualificationCriteria.map(({ id }) => ({
     criterion: id,
     rating: review.ratings[id] ?? 0,
     evidence: review.evidence[id] ?? "",
     source: review.evidence[id]
-      ? intel.pages.find((p) =>
+      ? excerpts[Number(ratings?.find(row=>fields(row).criterion===id)?.excerptId)]?.source ?? intel.pages.find((p) =>
           (p.title + "\n" + p.snippet).includes(review.evidence[id]),
         )?.url
       : undefined,
   }));
-  const score = qualificationScoreFor(review.ratings);
+  const score = qualificationScoreFor(review.ratings,tools.version);
 
   if (reasons.some((r) => r.rating > 0 && !r.source))
     throw Error("Evidence spans multiple sources");
@@ -298,6 +313,7 @@ export async function qualifyOpportunity(
     nextAction: review.nextAction,
     intel: {
       ...intel,
+      version:tools.version??"v1",
       recommended,
       target:
         short(response.roleToApproach) ||
@@ -312,15 +328,10 @@ export async function qualifyOpportunity(
 export function outreachReady(
   summary: string | null,
   score: number | null,
-  reasons: { criterion: string; rating: number }[],
+  reasons: Reason[],
+  verified=true,closed=false,
 ) {
-  return Boolean(
-    summary?.trim() &&
-    score !== null &&
-    score >= 60 &&
-    reasons.some((r) => r.criterion === "service_fit" && r.rating >= 2) &&
-    reasons.some((r) => r.criterion === "requirement_evidence" && r.rating > 0),
-  );
+  return Boolean(summary?.trim() && !gates(score,reasons,verified,closed).length);
 }
 
 export async function prepareOutreach(
@@ -381,8 +392,8 @@ async function processBuyer(
   const { score, reasons, intel, nextAction } = opportunity;
   let draft = {};
   let message =
-    "Research and qualification saved. More evidence needed before outreach.";
-  if (outreachReady(research.summary, score, reasons)) {
+    "Research and qualification saved. Check the evidence and confirm buyer identity and current scope before drafting.";
+  if (outreachReady(research.summary, score, reasons,!tools.version)) {
     await tools.log("Outreach - " + score + "/100 for " + company);
     try {
       draft = await prepareOutreach(
@@ -421,7 +432,7 @@ async function processBuyer(
 const interactiveLimit = 3;
 
 export async function searchAndQualify(
-  job: { query: string; market: string; service: string },
+  job: { maxResults?:number; query: string; market: string; service: string },
   existing: { company_name: string; source_url: string }[],
   tools: Tools,
   save: (result: Awaited<ReturnType<typeof processBuyer>>) => Promise<boolean>,
@@ -435,6 +446,7 @@ export async function searchAndQualify(
     existing.map((row) => row.company_name),
     tools,
     existing.map((row) => row.source_url),
+    job.maxResults,
   );
   let limited = false;
   async function processOne(lead: Discovery) {
@@ -473,7 +485,7 @@ export async function searchAndQualify(
           contactSearch: result.intel.contactSearch,
         },
         score: result.score,
-        qualified: outreachReady(result.summary, result.score, result.reasons),
+        qualified: outreachReady(result.summary, result.score, result.reasons,!tools.version),
         message: result.message,
         nextAction: result.nextAction,
       };

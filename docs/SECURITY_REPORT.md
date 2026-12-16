@@ -1,0 +1,10 @@
+# Security assessment
+
+PASSED locally for tested paths. No claim of a complete security audit or absence of critical vulnerabilities.
+
+- Authentication precedes model and search access. Workspace reads use the caller JWT. Fixed provider origins and disabled redirects prevent arbitrary server fetches. The app never directly fetches discovered sites. Source links reject credentials, non-HTTP schemes, common local names and numeric IP forms. Browser links still require human caution.
+- Prompts separate untrusted data and system instructions. Provider credentials remain in headers. Server checks filters, known capabilities, data lengths, excerpt indices and exact single-page matches. Untrusted prose can still mislead a reviewer. Only approved wording choices and quoted evidence enter the grounded message generator. Human edits require another saved version and approval.
+- The limited process cache separates callers and coalesces requests for two minutes. Quota reservations precede attempts and errors count. Cache hits are free. A multi-instance system can still duplicate requests. Provider limits and billing settings need independent review.
+- SQL applies RLS, owner verification, immutable source fields, revision history, exact quotes, expiry and score validation. A verified email needs an owner activity matching published contact evidence. No mailbox ownership verification is performed. The credibility of saved pages and activity notes depends on honest reviewers. Workspace users can submit research text. Snippets have no cryptographic provenance. Malicious privileged users, aliases, ambiguous dates and stale external pages remain risks.
+- Existing approvals are preserved as history. The current database review and draft revision are required for recording a send. A mail client already opened outside the app cannot be recalled. No automatic delivery integration exists.
+- npm audit reported zero known production vulnerabilities during this run. Hosted RLS, real SMTP, production permissions and end-to-end schema compatibility still require controlled acceptance.

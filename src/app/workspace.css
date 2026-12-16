@@ -1316,3 +1316,13 @@ body {
   white-space: pre-line;
   color: var(--muted);
 }
+.discovery-card .filter-actions {
+  margin-block: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+.discovery-card .filter-actions span { font-size: .875rem; color: inherit; }
+.discovery-card .filter-actions .crm-link { text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.qualification-modal .draft-evidence { overflow-wrap: anywhere; }
+.qualification-modal .draft-evidence summary { cursor: pointer; padding: .5rem 0; }
