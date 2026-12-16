@@ -831,7 +831,6 @@ export function Crm({
                     onClick={() => navigate(v)}
                   >
                     <AgentArt step={i} />
-                    <span>Agent 0{i + 1}</span>
                     <strong>
                       {
                         ["Discovery", "Research", "Qualification", "Outreach"][
