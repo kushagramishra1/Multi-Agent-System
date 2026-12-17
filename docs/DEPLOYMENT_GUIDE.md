@@ -1,3 +1,5 @@
+> For the campaign release use [the production guide](PRODUCTION_DEPLOYMENT_GUIDE.md). The instructions below describe earlier versions.
+
 # Deployment and rollback
 
 Repository kushagramishra1/Multi-Agent-System, production branch master, existing Vercel project kushagra14/multi-agent-system. Use Hobby only for a personal non-commercial demonstration. Do not activate billing or send real campaigns.

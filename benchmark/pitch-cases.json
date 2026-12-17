@@ -1,0 +1,26 @@
+[
+  {
+    "company": "Jaipur Development Authority",
+    "title": "Application development and support",
+    "market": "India",
+    "deadline": "2027-01-08",
+    "url": "https://jdafa.rajasthan.gov.in/TenderEMD/TenderDocuments/6226349002/6226349002_1_15122026.pdf",
+    "review": "Check turnover and bidder restrictions"
+  },
+  {
+    "company": "University of the West Indies, Mona",
+    "market": "Jamaica",
+    "title": "Student interview AI application",
+    "deadline": "2027-01-07",
+    "url": "https://www.mona.uwi.edu/procurement/invitation-bid-ai-application-student-experience",
+    "review": "CDB eligibility unknown"
+  },
+  {
+    "company": "Met Office",
+    "market": "United Kingdom",
+    "title": "EUMETNET data hubs",
+    "deadline": "2026-02-20",
+    "url": "https://www.find-tender.service.gov.uk/Notice/005066-2026",
+    "review": "Expired control"
+  }
+]

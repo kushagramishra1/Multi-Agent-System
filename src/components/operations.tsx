@@ -2,9 +2,20 @@ import { useState, useEffect } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
 import { type Contact, displayContact } from "@/lib/contacts.mts";
 import { sourceKey } from "@/lib/evidence.mts";
-import { dailyReport } from "@/lib/report.mts";
+import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
+import { dailyReport,businessReport } from "@/lib/report.mts";
 
+const providerNames = ["Tavily","Exa","Gemini","Groq"];
+type Campaign = {
+  id:string; query:string; market:string; service:string; enabled:boolean;
+  providers:string[]; last_run:string|null; state:string; checkpoint:string|null; attempts:number; last_success:string|null;
+};
 type Lead = {
+  status:string;
+  research_facts?:string|null;
+  verified_by?:string|null;
+  verified_until?:string|null;
+  gate_reasons?:string[];
   revision?:number;
   id: string;
   company_name: string;
@@ -28,8 +39,9 @@ type Props = {
   workspace: string;
   user: string;
   owner: boolean;
+  availableProviders:string[];
   leads: Lead[];
-  drafts: { revision?:number;superseded?:boolean; id: string; subject: string; lead_id: string; status: string }[];
+  drafts: { approved_contact?:string|null; revision?:number;superseded?:boolean; id: string; subject: string; lead_id: string; status: string }[];
   query: string;
   market: string;
   service: string;
@@ -37,6 +49,7 @@ type Props = {
 };
 export type Entry = {
   id: string;
+  campaign_id?:string|null;
   created_at: string;
   kind: string;
   lead_id: string | null;
@@ -71,6 +84,7 @@ export function Operations({
   workspace,
   user,
   owner,
+  availableProviders,
   leads,
   drafts,
   query,
@@ -80,7 +94,10 @@ export function Operations({
 }: Props) {
   const db = getSupabaseClient()!;
 
-  const [schedule, setSchedule] = useState("");
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [allowed,setAllowed] = useState<string[]>([]);
+  const canSchedule = allowed.some(p=>p==="Tavily"||p==="Exa") &&
+    allowed.some(p=>p==="Gemini"||p==="Groq");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [selected, setSelected] = useState(activity?.id ?? "");
@@ -93,7 +110,8 @@ export function Operations({
     intel,
     history.find((row) => row.kind.startsWith("Contact ")),
   );
-  const report = dailyReport(day, leads, events);
+  const report = view==="reports"||activity?dailyReport(day, leads, events):{due:[],text:""};
+  if(view==="reports")report.text+="\n\n"+businessReport(day,leads,events);
   useEffect(() => {
     let active = true;
     async function load() {
@@ -115,23 +133,19 @@ export function Operations({
         if (data.length < 500) break;
       }
       if (active) setEvents(rows);
-      const { data } = await db
-        .from("campaigns")
-        .select("*")
-        .eq("workspace_id", workspace)
-        .maybeSingle();
-      if (active)
-        setSchedule(
-          data?.enabled
-            ? [data.query, data.market, data.service].join(" · ")
-            : "",
-        );
+      if (!owner) return;
+      const result = await db.from("campaigns").select("*")
+        .eq("workspace_id", workspace).order("id");
+      if (active) {
+        if(result.error) setMessage("Campaigns unavailable. Check the automation migration.");
+        else setCampaigns(result.data);
+      }
     }
     void load();
     return () => {
       active = false;
     };
-  }, [workspace, db, leads, drafts, setEvents]);
+  }, [workspace, db, leads, drafts, setEvents, owner]);
   async function execute(action: () => Promise<string>) {
     setBusy(true);
     setMessage("");
@@ -178,34 +192,50 @@ export function Operations({
         {!activity && view === "discovery" && (
           <>
             {owner && (
-              <div className="ops-row">
-                <span>
-                  {schedule
-                    ? "Daily at 08:30 IST · " + schedule
-                    : "Schedule research and scoring for one new buyer daily at 08:30 IST."}
-                </span>
-                <button
-                  className="button button-outline"
-                  disabled={busy || (!schedule && !query.trim())}
-                  onClick={() =>
-                    execute(async () => {
-                      const { error } = await (schedule
-                        ? db
-                            .from("campaigns")
-                            .update({ enabled: false })
-                            .eq("workspace_id", workspace)
-                        : db
-                            .from("campaigns")
-                            .upsert({ ...config, enabled: true }));
-                      if (error) throw Error(error.message);
-                      return schedule
-                        ? "Schedule paused"
-                        : "Daily search enabled";
-                    })
-                  }
-                >
-                  {schedule ? "Pause schedule" : "Schedule daily"}
-                </button>
+              <div>
+                <h3>Daily research</h3>
+                <p>Queue the current search for the 03:00 UTC hour (08:30–09:29 IST). Each campaign requests recent results and scores up to three new buyers, subject to time and daily quotas.</p>
+                <p><strong>{market} &middot; {service}</strong> &middot; {query || "Enter a search above"}</p>
+                <fieldset>
+                  <legend>Allow these providers to process the query and public evidence</legend>
+                  <div className="ops-row">
+                    {providerNames.map(name=><label key={name}>
+                      <input type="checkbox" disabled={!availableProviders.includes(name)} checked={allowed.includes(name)}
+                        onChange={e=>setAllowed(e.target.checked?[...allowed,name]:allowed.filter(n=>n!==name))}/> {name}{!availableProviders.includes(name) && " (unavailable)"}
+                    </label>)}
+                  </div>
+                  <p>Choose at least one configured search provider (Tavily or Exa) and one model (Gemini or Groq). No buyer contact, platform login or commercial decision is automated.</p>
+                  <button className="button button-primary"
+                    disabled={busy || !canSchedule || !query.trim() || query.length>240 || !buildDiscoverySearch(query,market,service)}
+                    onClick={()=>execute(async()=>{
+                      const {error,data}=await db.from("campaigns").insert({...config,enabled:true,providers:allowed}).select().single();
+                      if(error) throw Error(error.code==="23505"?"This search already exists. Resume it below.":error.message);
+                      setCampaigns(rows=>[...rows,data]);
+                      setAllowed([]);
+                      return "Daily research authorized.";
+                    })}>Schedule this search</button>
+                </fieldset>
+                {campaigns.map(c=><article key={c.id}>
+                  <strong>{c.market} &middot; {c.service}</strong> &middot; {c.query}
+                  <p>{c.enabled?"Active":"Paused"} &middot; {c.providers?.join(", ")||"Choose providers above"} &middot; Last started {c.last_run?new Date(c.last_run).toLocaleString():"Never"}</p>
+                  <p>State · {c.state} · Attempts {c.attempts} · Last success {c.last_success?new Date(c.last_success).toLocaleString():"None"}</p>
+                  {c.checkpoint && <p>{c.checkpoint}</p>}
+                  {c.enabled && (c.state==="failed"||c.state==="running") && c.attempts<3 &&
+                    <button className="button button-outline" disabled={busy} onClick={()=>execute(async()=>{
+                      const {error}=await db.rpc("retry_campaign",{target:c.id});
+                      if(error)throw Error("Only failed runs or runs interrupted for five minutes can be requeued.");
+                      return "Queued for the next authorized worker invocation. Saved opportunities are skipped.";
+                    })}>Requeue failed or interrupted search</button>}
+                  <button className="button button-outline" disabled={busy||(!c.enabled&&!canSchedule)}
+                    onClick={()=>execute(async()=>{
+                      const change=c.enabled?{enabled:false}:{enabled:true,providers:allowed};
+                      const {error,data}=await db.from("campaigns").update(change).eq("workspace_id",workspace).eq("id",c.id).select().single();
+                      if(error) throw Error(error.message);
+                      setCampaigns(rows=>rows.map(row=>row.id===c.id?data:row));
+                      setAllowed([]);
+                      return c.enabled?"Search paused.":"Search resumed with selected providers.";
+                    })}>{c.enabled?"Pause search":"Resume with selected providers"}</button>
+                </article>)}
               </div>
             )}
           </>
@@ -238,7 +268,7 @@ export function Operations({
                 {intel && Object.keys(intel).length > 0 && (
                   <article>
                     <b>Agent findings · verify against sources</b>
-                    {Object.entries(intel).map(([key, value]) =>
+                    {Object.entries(intel).filter(([key])=>key!=="decisions").map(([key, value]) =>
                       typeof value === "string" && value ? (
                         <p key={key}>
                           <strong>{key}</strong> · {value}
@@ -367,7 +397,7 @@ export function Operations({
                         {drafts
                           .filter(
                             (d) =>
-                              d.lead_id === lead?.id && !d.superseded && d.revision===lead?.revision && d.status === "approved",
+                              d.lead_id === lead?.id && !!d.approved_contact && d.approved_contact===history.find(row=>row.kind.startsWith("Contact "))?.id && !d.superseded && d.revision===lead?.revision && d.status === "approved",
                           )
                           .map((d) => (
                             <option key={d.id} value={d.id}>
@@ -377,6 +407,20 @@ export function Operations({
                       </select>
                     </label>
                   )}
+                  {kind==="Expense" && <label className="field">Provider
+                    <select name="Provider"><option value="">Other expense</option>
+                    {providerNames.map(p=><option key={p}>{p}</option>)}</select>
+                  </label>}
+                  {kind==="Sent" && !details.verified && <p>Have the owner verify the recipient and authorized channel before recording a send.</p>}
+                  {kind==="Contact verified" && <>
+                    <label className="field">Verification method
+                      <select name="Method" required defaultValue=""><option value="">Choose method</option><option>Issuer procurement notice</option><option>Official business directory</option><option>Official contact page</option></select>
+                    </label>
+                    <label><input type="checkbox" name="Identity" value="checked" required/> Buyer identity checked</label>
+                    <label><input type="checkbox" name="Role" value="checked"/> Professional role independently checked</label>
+                    <label><input type="checkbox" name="Domain" value="checked"/> Official domain checked</label>
+                    <label><input type="checkbox" name="Permission" value="confirmed" required/> I verified the recipient and permission to use this channel.</label>
+                    <p>Mailbox ownership remains unconfirmed. Never guess an address.</p></>}
                   {["Revenue", "Expense"].includes(kind) && (
                     <label className="field">
                       Amount in INR
@@ -413,7 +457,7 @@ export function Operations({
                   </label>
                   <button
                     className="button button-primary"
-                    disabled={busy || (!lead && kind !== "Expense")}
+                    disabled={busy || (!lead && kind !== "Expense") || (kind==="Sent"&&!details.verified)}
                   >
                     Save activity
                   </button>

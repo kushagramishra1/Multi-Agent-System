@@ -1,3 +1,53 @@
+# Campaign release architecture
+
+Five workstreams share one workspace and one evidence history. The technical lead owns auth, jobs, deployment and reviews. Discovery owns source quality. Research owns scoring and references. CRM owns pipeline and reporting. Outreach owns permission checks, drafts and QA.
+
+```mermaid
+flowchart TD
+  subgraph Application
+    Browser --> Next[Next.js routes] --> DB[(Supabase PostgreSQL)]
+  end
+  subgraph Authentication
+    Browser --> Auth[Supabase Auth] --> Session[Session and membership] --> RLS[Workspace policies] --> DB
+  end
+  subgraph Campaigns
+    Cron[Daily scheduler] --> Secret[Secret hash] --> Claim[Locked daily claim] --> Consent[Provider consent]
+    Consent --> Discovery
+    Claim --> Checkpoint[Progress and retry state]
+  end
+  subgraph Agents
+    Discovery --> Research --> Qualification --> Drafting
+  end
+  subgraph Providers
+    Reservation[Quota and cache] --> Tavily -->|permitted fallback| Exa
+    Reservation --> Gemini -->|permitted fallback| Groq
+    Discovery --> Reservation
+    Research --> Reservation
+  end
+  subgraph Evidence
+    Research --> Excerpts --> Rubric[Seven ratings] --> Revision[SQL checks and history] --> Owner[Owner checks freshness and eligibility] --> Drafting
+  end
+  subgraph Storage
+    DB --> Workspaces --> Members
+    Workspaces --> Leads --> Claims
+    Leads --> Drafts
+    Leads --> Activity
+    Workspaces --> Schedules
+  end
+  subgraph Approval
+    Drafting --> Drafts --> Contact[Verified channel and permission] --> Founder[Designated founder] --> Manual[Human decision outside app]
+  end
+  subgraph CRM
+    Manual --> Sent[Recorded send] --> Reply --> Meeting --> Proposal --> Negotiation --> Outcome[Won or lost]
+    Outcome --> Ledger[Separate receipts and expenses]
+    Activity --> Reports
+  end
+```
+
+Interactive and scheduled searches both run searchAndQualify for up to three buyers. The daily worker starts at most 15 campaigns within a 30-second claim window. The route limit is 240 seconds, the provider session uses a 190-second soft budget. A slow first campaign may defer others to the next invocation. Checkpoints record progress and saved leads, not full provider payload replay. A retry restarts discovery. Review events require the correct workspace role. Approval binds an immutable version to a verified channel. New claims and eligibility must be checked on each review. Production defaults to V2. Provider attempts are not invoices.
+
+## Historical baseline prior to campaign release
+
 # Architecture
 
 API handlers use caller-scoped Supabase clients. Schedules use the existing secret-bound RPC. Browser components receive configured provider names and rubric version. Filters are a separate authenticated POST. The API maps AI development to the existing AI and machine learning service. Users can edit the fields and search without invoking the parser. Source limits apply to the candidate pool. Each interactive request processes up to three buyers, cron one.

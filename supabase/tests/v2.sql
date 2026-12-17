@@ -2,6 +2,7 @@ begin;
 insert into auth.users(id,email,email_confirmed_at) values
  ('00000000-0000-4000-8000-000000000001','owner@example.invalid',now()),
  ('00000000-0000-4000-8000-000000000002','other@example.invalid',now());
+
 set local role authenticated;
 set local "request.jwt.claim.sub" = '00000000-0000-4000-8000-000000000001';
 do $$
@@ -23,7 +24,13 @@ begin
  raise exception 'Unsupported quote';
  exception when check_violation then null; end;
  update public.leads set intelligence=info,score_reasons=r,lead_score=95,next_action='test',research_facts=q where id=l;
- update public.leads set score_reasons=jsonb_set(r,'{2,rating}','1'),lead_score=80,
+ begin
+ update public.leads set verified_until=current_date,review_reason='Missing claim review' where id=l;
+ raise exception 'Unreviewed claims accepted';
+ exception when check_violation then null;end;
+ info:=info||jsonb_build_object('eligibilityReview','Eligible','decisions',
+   (select jsonb_object_agg(value->>'criterion',jsonb_build_object('decision','Approve','reason','Reviewed test excerpt'))::text from jsonb_array_elements(r)));
+ update public.leads set intelligence=info,score_reasons=jsonb_set(r,'{2,rating}','1'),lead_score=80,
    verified_until=current_date,review_reason='Testing weak buying intent' where id=l;
  begin
  insert into public.outreach_drafts(workspace_id,lead_id,subject,body) values(w,l,'Weak intent','test');
@@ -34,7 +41,21 @@ begin
  insert into public.outreach_drafts(workspace_id,lead_id,subject,body) values(w,l,'Unverified','test');
  raise exception 'Unverified buyer passed';
  exception when raise_exception then if sqlerrm not like 'Outreach requires%' then raise;end if;end;
- update public.leads set verified_until=current_date,review_reason='Checked buyer and scope' where id=l;
+ update public.leads set status='qualified',verified_until=current_date,review_reason='Checked buyer and scope' where id=l;
+ select id into strict d from public.outreach_drafts where lead_id=l and status='draft' and strpos(body,q)>0;
+ begin
+ perform public.approve_draft(d);
+ raise exception 'Unverified recipient accepted';
+ exception when raise_exception then if sqlerrm<>'Verify the recipient and channel permission first' then raise;end if;end;
+ perform public.record_event(w,l,'Contact verified','Source - https://example.invalid/ | Business contact - https://example.invalid/contact | Permission - confirmed | Checked permission');
+ begin
+ perform public.approve_draft(d);
+ raise exception 'Undesignated owner approved';
+ exception when insufficient_privilege then null;end;
+ reset role;
+ insert into kryntel_private.founders values(w,auth.uid());
+ set local role authenticated;
+ if not public.approve_draft(d) then raise exception 'Founder approval failed';end if;
  if (select count(*) from public.claim_evidence where verification_status='verified' and revision=(select revision from public.leads where id=l))<>6 then raise exception 'Evidence';end if;
  insert into public.lead_feedback(workspace_id,lead_id,category) values(w,l,'Relevant lead');
  insert into public.outreach_drafts(workspace_id,lead_id,subject,body) values(w,l,'Review','test') returning id into d;
@@ -44,7 +65,63 @@ begin
  perform public.record_event(w,l,'Sent','test',null,null,d);
  raise exception 'Stale version accepted';
  exception when raise_exception then if sqlerrm<>'Choose an approved version' then raise;end if;end;
+ select id into strict d from public.outreach_drafts where lead_id=l and not superseded;
+ if not public.approve_draft(d) then raise exception 'Edited draft approval failed';end if;
+ perform public.record_event(w,l,'Sent','Manual send after approval',null,null,d);
  perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
  if exists(select from public.claim_evidence) or exists(select from public.lead_feedback) or exists(select from public.qualification_history) then raise exception 'Isolation';end if;
+end $$;
+reset role;
+insert into kryntel_private.worker values(sha256(convert_to('test-fixture','UTF8')));
+set local role authenticated;
+set local "request.jwt.claim.sub" = '00000000-0000-4000-8000-000000000001';
+insert into public.campaigns(workspace_id,query,market,service,enabled,providers)
+ select workspace_id,'Recent procurement',market,'Software development',true,array['Tavily','Gemini']
+ from public.workspace_members cross join unnest(array['India','Canada']) market;
+set local role anon;
+do $$
+declare j jsonb;cid uuid;t timestamptz;payload jsonb;
+begin
+ begin
+ perform public.campaign_worker('bad-secret','claim');
+ raise exception 'Missing authorization';
+ exception when insufficient_privilege then null;end;
+ j:=public.campaign_worker('test-fixture','claim');
+ cid:=(j->>'id')::uuid;t:=(j->>'last_run')::timestamptz;
+ if cid is null or public.campaign_worker('test-fixture','claim') is null
+  or public.campaign_worker('test-fixture','claim') is not null then raise exception 'Daily claims failed';end if;
+ if public.campaign_worker('test-fixture','quota',cid,t,'{"provider":"Tavily"}')<>'true' then raise exception 'Reservation';end if;
+ begin
+ perform public.campaign_worker('test-fixture','quota',cid,t,'{"provider":"Exa"}');
+ raise exception 'Unapproved provider';
+ exception when insufficient_privilege then null;end;
+ payload:=jsonb_build_object('company','Automated fixture','service','Software development','description','Test',
+   'url','https://example.invalid/new','title','Buyer','snippet','New quotation','summary','Review',
+   'hypothesis','Unverified','nextAction','Verify scope','score',0,'intel','{"version":"v2","pages":[]}'::jsonb,
+   'reasons',(select jsonb_agg(jsonb_build_object('criterion',c,'rating',0,'evidence',''))
+     from unnest(array['service_fit','requirement_evidence','buying_signals','company_suitability','decision_maker_access','delivery_feasibility','repeat_business']) c));
+ if public.campaign_worker('test-fixture','save',cid,t,payload)<>'true'
+ or public.campaign_worker('test-fixture','save',cid,t,payload)<>'false' then raise exception 'Duplicate';end if;
+ begin
+ perform public.campaign_worker('test-fixture','save',cid,t,payload||'{"body":"Unverified"}'::jsonb);
+ raise exception 'Unverified draft';
+ exception when insufficient_privilege then null;end;
+ set local role authenticated;
+ if not exists(select from public.activity where campaign_id=cid and kind='Campaign lead') then raise exception 'Attribution';end if;
+ set local role anon;
+ perform public.campaign_worker('test-fixture','finish',cid,t,'{"ok":false}');
+ set local role authenticated;
+ perform public.retry_campaign(cid);
+ set local role anon;
+ j:=public.campaign_worker('test-fixture','claim');
+ if (j->>'attempts')::int is distinct from 2 then raise exception 'Lost retry state';end if;
+ t:=(j->>'last_run')::timestamptz;
+ set local role authenticated;
+ update public.campaigns set enabled=false where id=cid;
+ set local role anon;
+ begin
+ perform public.campaign_worker('test-fixture','quota',cid,t,'{"provider":"Tavily"}');
+ raise exception 'Paused campaign accepted';
+ exception when insufficient_privilege then null;end;
 end $$;
 rollback;

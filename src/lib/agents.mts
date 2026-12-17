@@ -53,6 +53,7 @@ export async function discoverLeads(
   tools: Tools,
   savedUrls: string[] = [],
   maxResults=10,
+  savedReferences:string[]=[],
 ) {
   const search = buildDiscoverySearch(query, market, service);
   if (!search) throw Error("Invalid search");
@@ -89,7 +90,7 @@ export async function discoverLeads(
     ),
   );
   if (!Array.isArray(selection.candidates)) throw Error("Invalid candidates");
-  const opportunities=new Set<string>();
+  const opportunities=new Set(savedReferences.filter(Boolean));
   const ranked=selection.candidates.map(fields).filter(c=>Number.isInteger(c.index)&&sources[Number(c.index)]).sort((a,b)=>rankSource(sources[Number(b.index)])-rankSource(sources[Number(a.index)]));
   for (const item of ranked) {
     const c = fields(item);
@@ -105,7 +106,7 @@ export async function discoverLeads(
       !company || (tools.version && (check.rank<2 || !matchesRequest(query,source) ||
         !(" "+normalize(text)+" ").includes(" "+normalize(company)+" "))) || check.reject || (check.reference && opportunities.has(check.reference)) ||
       signal.length < 8 ||
-      names.has(normalize(company)) ||
+      (!check.reference && names.has(normalize(company))) ||
       !key ||
       urls.has(key)
     )
@@ -186,7 +187,7 @@ export async function researchCompany(
 
   const response = fields(
     await tools.model(
-      "Company research agent. Return JSON {summary,hypothesis,products,businessModel,technology,hiring,announcements,industry,location,website,contactIndex,person,role,email,phone,project,budget,deadline,skills}. Summarise only explicit facts about this company in summary. In hypothesis explain the possible opportunity and why Kryntel might help. No scores. Every other text field must be a verbatim excerpt from one page or empty. Do not infer intent, budgets or requirements. Use only professional contacts explicitly associated with this company on one page at zero-based contactIndex. Copy project and related fields only for an explicit procurement request on page zero. Do not treat vendor marketing as demand. " +
+      "Company research agent. Return JSON {summary,hypothesis,products,businessModel,technology,hiring,announcements,industry,location,website,contactIndex,person,role,email,phone,project,budget,deadline,skills,eligibility,geography,procurement}. Summarise only explicit facts about this company in summary. In hypothesis explain the possible opportunity and why Kryntel might help. Leave tax, eligibility, contractual interpretation and final commercial decisions to the human reviewer. No scores. Every other text field must be a verbatim excerpt from one page or empty. Do not infer intent, budgets or requirements. Use only professional contacts explicitly associated with this company on one page at zero-based contactIndex. Copy any bidder eligibility, geographic and procurement restrictions verbatim from page zero. Copy project and related fields only for an explicit procurement request on page zero. Do not treat vendor marketing as demand. " +
         contactInstructions,
       { company, signal, kind, service, capabilities: serviceDetails, pages },
     ),
@@ -203,7 +204,17 @@ export async function researchCompany(
     throw Error("Invalid research");
   const project = assess(source,service,market).rank>=3?exact(response.project, text, 700):"";
 
+  const partnership=/white[- ]label|outsourc|external (?:delivery|development) partner/i.test(text);
+  const assessment=assess(source,service,market);
+  const budget=project?exact(response.budget,text):"";
   const intel = {
+    opportunityType:assessment.rank>=3&&partnership?"Partnership":project?"Project":"Company prospect",
+    reference:assessment.reference??"",
+    market, researchedAt:new Date().toISOString(),
+    eligibility:exact(response.eligibility,text,500),
+    geography:exact(response.geography,text,500),
+    procurement:exact(response.procurement,text,500),
+    currency:budget.match(/\b(?:INR|USD|EUR|GBP|CAD|AUD|AED)\b/i)?.[0]?.toUpperCase()??"",
     pages,
     ...corroboration(company,pages,service,market),
     strength:assess(source,service,market).strength,
@@ -217,7 +228,7 @@ export async function researchCompany(
     ...publicContact(company, pages, response),
     contactSearch,
     project,
-    budget: project ? exact(response.budget, text) : "",
+    budget,
     deadline: closingDate(text) ?? (project ? exact(response.deadline, text) : ""),
     skills: project ? exact(response.skills, text, 450) : "",
 
@@ -447,7 +458,7 @@ const interactiveLimit = 3;
 
 export async function searchAndQualify(
   job: { maxResults?:number; query: string; market: string; service: string },
-  existing: { company_name: string; source_url: string }[],
+  existing: { company_name: string; source_url: string; intelligence?:{reference?:string} }[],
   tools: Tools,
   save: (result: Awaited<ReturnType<typeof processBuyer>>) => Promise<boolean>,
 ) {
@@ -461,6 +472,7 @@ export async function searchAndQualify(
     tools,
     existing.map((row) => row.source_url),
     job.maxResults,
+    existing.map(row=>row.intelligence?.reference??""),
   );
   let limited = false;
   async function processOne(lead: Discovery) {

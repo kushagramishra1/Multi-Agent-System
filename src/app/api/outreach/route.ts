@@ -63,7 +63,7 @@ export async function POST(request: Request) {
   const { data: lead, error } = await auth.db
     .from("leads")
     .select(
-      "company_name,source_title,source_url,source_snippet,service,research_facts,research_hypothesis,lead_score,score_reasons,intelligence,next_action,status,verified_by,verified_until,gate_reasons",
+      "company_name,source_title,source_url,source_snippet,service,research_facts,research_hypothesis,lead_score,score_reasons,intelligence,next_action,status,last_verified_at,verified_by,verified_until,gate_reasons",
     )
     .eq("id", leadId)
     .abortSignal(AbortSignal.timeout(10000))

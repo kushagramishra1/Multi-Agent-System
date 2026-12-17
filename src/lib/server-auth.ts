@@ -9,7 +9,7 @@ export async function verifyBearerUser(request: Request): Promise<AuthResult> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!url || !anonKey) {
+  if (process.env.NEXT_PUBLIC_PREVIEW_BLOCKED==="true" || !url || !anonKey) {
     return { error: "Configure Supabase URL and publishable key before using authenticated workspace features.", status: 503 };
   }
   if (!authorization || !/^Bearer \S+$/i.test(authorization)) {

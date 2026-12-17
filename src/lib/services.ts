@@ -23,7 +23,7 @@ export const serviceDetails: Record<Service, string> = {
   "AI and machine learning":
     "Custom AI agents, generative AI applications, chatbots, RAG applications, LLM integration and machine learning solutions",
   "Software development":
-    "Custom software, web applications, SaaS, backend/API development, MVPs and product development",
+    "Custom software, web applications, mobile applications subject to capability review, SaaS, Python/backend and API development, MVPs and product development",
   "IT consulting and digital transformation":
     "Technology consulting, legacy modernisation, system integration, cloud application development and technology implementation",
   "Business automation":
