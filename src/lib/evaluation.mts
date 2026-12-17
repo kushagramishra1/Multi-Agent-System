@@ -31,7 +31,11 @@ export function metrics(labels:Candidate[],results:Prediction[]){
  const ratio=(a:number,b:number)=>b?a/b:null;
  const quality=(key:"outreachAccurate"|"evidenceValid"|"hallucinated")=>ratio(results.filter(p=>p[key]===true).length,results.filter(p=>typeof p[key]==="boolean").length);
  const n=labels.length;
- return {n,tp,tn,fp,fn,abstain,accuracy:(tp+tn)/n,precision:ratio(tp,tp+fp),recall:ratio(tp,tp+fn),
+ const z=1.96, rate=(tp+tn)/n, scale=1+z*z/n;
+ const center=(rate+z*z/(2*n))/scale;
+ const half=z*Math.sqrt(rate*(1-rate)/n+z*z/(4*n*n))/scale;
+ const accuracy95=[Math.max(0,center-half),Math.min(1,center+half)];
+ return {n,accuracy95,tp,tn,fp,fn,abstain,accuracy:(tp+tn)/n,precision:ratio(tp,tp+fp),recall:ratio(tp,tp+fn),
  f1:ratio(2*tp,2*tp+fp+fn),falsePositiveRate:ratio(fp,fp+tn),falseNegativeRate:ratio(fn,fn+tp),
  abstentionRate:abstain/n,duplicateRate:(results.length-n)/results.length,evidenceValidity:quality("evidenceValid"),
  hallucinationRate:quality("hallucinated"),outreachFactualAccuracy:quality("outreachAccurate"),calls:results.reduce((n,p)=>n+p.calls,0),

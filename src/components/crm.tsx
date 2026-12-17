@@ -422,6 +422,7 @@ export function Crm({
           [
             l.company_name,
             l.source_title,
+            l.intelligence?.location,l.intelligence?.industry,l.intelligence?.opportunityType,
             l.intelligence?.project,
             l.intelligence?.person,
             l.intelligence?.email,
@@ -488,8 +489,8 @@ export function Crm({
         deadline,
         l.source_url,
         displayContact(l.intelligence, contact).person,
-        displayContact(l.intelligence, contact).email,
-        displayContact(l.intelligence, contact).phone,
+        contact?.kind==="Contact verified"?displayContact(l.intelligence, contact).email:"",
+        contact?.kind==="Contact verified"?displayContact(l.intelligence, contact).phone:"",
         displayContact(l.intelligence, contact).contactPage,
         displayContact(l.intelligence, contact).contactSource,
         contact?.kind || "Unverified",
@@ -503,7 +504,7 @@ export function Crm({
             (x) =>
               '"' +
               String(x ?? "")
-                .replace(/^([\\s]*[=+@-])/, "'$1")
+                .replace(/^(\s*[=+@-])/, "'$1")
                 .replaceAll('"', '""') +
               '"',
           )
@@ -520,7 +521,7 @@ export function Crm({
   }
   const stats = [
     ["Open opportunities", active.length, Target, "opportunities"],
-    ["Ready for outreach", ready.length, ShieldCheck, "development"],
+    ["Ready for drafting", ready.length, ShieldCheck, "development"],
     ["Contact records", records.length, ContactRound, "contacts"],
     ["Due or overdue", due.length, CalendarClock, "followups"],
   ] as const;
@@ -1253,8 +1254,20 @@ export function Crm({
             <p>
               {profile.service} · {label(profile.status)}
             </p>
-            <h3>Evidence</h3>
-            <p>{profile.research_facts || profile.source_snippet}</p>
+            <h3>Source excerpt</h3>
+            <p>{profile.source_snippet}</p>
+            {profile.research_facts && <><h3>Research summary &middot; check against evidence</h3><p>{profile.research_facts}</p></>}
+            <h3>{profile.intelligence?.opportunityType || "Company prospect"}</h3>
+            <p>Opportunity {profile.id} · {profile.intelligence?.reference||"Issuer reference unknown"}</p>
+            <p>{profile.intelligence?.project||"No specific project confirmed"}</p>
+            <p>Location · {profile.intelligence?.location||profile.country||"Unknown"} · Search market {profile.intelligence?.market||"Unknown"}</p>
+            <p>Skills · {profile.intelligence?.skills||"Unknown"}</p>
+            <p>Published budget · {profile.intelligence?.budget||"Unknown"} · Currency {profile.intelligence?.currency||"Unknown"}</p>
+            <p>Published · {profile.intelligence?.pages?.[0]?.published_at||"Unknown"} · Deadline {profile.intelligence?.deadline||"Unknown"}</p>
+            <p>Bidder eligibility · {profile.intelligence?.eligibility||"Unknown"} · Geography {profile.intelligence?.geography||"Unknown"} · Procurement {profile.intelligence?.procurement||"Unknown"}</p>
+            <p>Suggested approach · {profile.intelligence?.approach||"Review scope before proposing"}</p>
+            <p>Evidence · {profile.confidence||"Unverified"} · {profile.gate_reasons?.join(", ")||"Check expiry, channel and founder approval"}</p>
+            <p>Last verified {profile.last_verified_at||"Unknown"} · Eligibility {profile.intelligence?.eligibilityReview||"Unknown"} · Valid through {profile.verified_until||"Not verified"} · Research {profile.intelligence?.researchedAt||"Unknown"}</p>
             <a
               href={sourceKey(profile.source_url) || undefined}
               target="_blank"
@@ -1264,11 +1277,14 @@ export function Crm({
             </a>
             {profile.research_hypothesis && (
               <>
-                <h3>Opportunity hypothesis</h3>
+                <h3>Unverified opportunity hypothesis</h3>
                 <p>{profile.research_hypothesis}</p>
               </>
             )}
-            <h3>Contact</h3>
+            <h3>Business contact</h3>
+            <p>{contact(profile)?.kind || "Candidate only"} · Mailbox ownership unconfirmed</p>
+            <p>Suggested role · {profile.intelligence?.target||"Unknown"} · Confirm authority over the proposed work.</p>
+            <p>Last contact review · {contact(profile)?.created_at||"No review"}</p>
             <ContactDetails
               info={profile.intelligence}
               event={contact(profile)}

@@ -2,7 +2,7 @@ import { sourceKey, sourceMentionsCompany } from "./evidence.mts";
 import type { Source, Tools } from "./agents.mts";
 
 export const contactInstructions =
-  "Include contactIndex (zero-based index in pages), person, role, email and phone. Select one public business contact for this buyer from one page. Prefer the procurement office, project enquiries or a relevant decision-maker, then a general business inbox or office phone. A shared mailbox does not require a named person or role. Copy fields exactly including punctuation. Never combine unrelated people and channels, guess addresses, or use personal details, third-party directory contacts, seller details or portal support. If no channel is published, prefer the buyer's own contact page. Leave missing fields empty.";
+  "Include contactIndex (zero-based index in pages), person, role, email and phone. Select one public business contact for this buyer from one page. Prefer the procurement office, project enquiries or a founder, co-founder, CEO, CTO, CIO, IT head, engineering head, product head, procurement manager, agency owner or business owner, then a general business inbox or office phone. A shared mailbox does not require a named person or role. Copy fields exactly including punctuation. Never combine unrelated people and channels, guess addresses, or use personal details, third-party directory contacts, seller details or portal support. If no channel is published, prefer the buyer's own contact page. Leave missing fields empty.";
 
 export function businessEmail(value?: string) {
   return value &&

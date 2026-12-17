@@ -3,8 +3,8 @@ import {markets,services} from "./services.ts";
 
 export const normalize=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim()
   .replace(/( (pvt|limited|ltd|private|llc|inc|plc|corp))+$/,"");
-const matches=[/\b(ai|ml|rag|chatbot|llm|machine learning|artificial intelligence)\b/i,
-  /software|application|portal|web|saas|development|platform/i,
+const matches=[/\b(ai|ml|rag|chatbot|llm|generative|machine learning|artificial intelligence)\b/i,
+  /software|application|portal|web|saas|development|platform|python|backend|mobile|api|mvp/i,
   /cloud|moderni[sz]|transformation|consulting|integration/i,/automat|processing|workflow/i,/partner|outsourc|white.label|maintenance/i];
 export function closingDate(text:string){
   const value=text.match(/\b(?:submission deadline|deadline(?: for (?:bids|proposals|submissions))?|closing date|due by|closes|closing in \d+ days left)\b[\s:·-]*(?:remains |is )?(?:\d{1,2}:\d\d\s*(?:am|pm)?(?: [a-z]{2,5})? )?(?:on )?(?:[a-z]+day,\s*)?(\d{4}-\d\d-\d\d|\d{1,2}\s+[a-z]+\s+\d{4}|[a-z]+\s+\d{1,2},?\s+\d{4})/i)?.[1];
@@ -23,12 +23,15 @@ export function assess(source:Source,service:string,market:string){
   const conflict=markets.slice(1).some(m=>text.toLowerCase().includes(m.toLowerCase()))&&market!=="Any market"&&!text.toLowerCase().includes(market.toLowerCase());
   const irrelevant=matches.some(r=>r.test(text))&&!matches[services.findIndex(s=>s===service)]?.test(text);
   const directory=/\b(?:best|top|leading)\b.{0,90}\b(?:companies|agencies|providers|firms|startups)\b|firms.{0,40}compared/i.test(source.title);
-  const reject=expired||conflict||irrelevant||directory||/we (offer|provide|sell)|company directory|hire our|(?:ignore|disregard|override).{0,40}(?:instructions|prompt)|system prompt/i.test(text);
+  const partnership=/\b(seeking|looking for|need|require|seeks)\b.{0,65}(white[- ]label|outsourc|delivery partner|external (?:development|delivery))/i.test(text);
+  const reject=expired||conflict||irrelevant||directory||(!partnership&&/we (offer|provide|sell)|hire our/i.test(text))||/company directory|(?:ignore|disregard|override).{0,40}(?:instructions|prompt)|system prompt/i.test(text);
   return {reject,reference,expired,deadline,strength:["Insufficient","Weak","Moderate","Strong","Very strong"][strength],rank:strength};
 }
 export function matchesRequest(query:string,source:Source){
   const text=source.title+" "+source.snippet;
   if(/\bAI automation\b/i.test(query) && (!matches[0].test(text)||!matches[3].test(text)))return false;
+  if(/\bPartnership\b/i.test(query)&&!/outsourc|white[- ]label|partner/i.test(text))return false;
+  if(/\bproject\b/i.test(query)&&!/project|bid|procure|request for|rfp|tender|proposal/i.test(text))return false;
   const requirements=[/white[- ]?label/i,/\bSaaS\b/i,/\bhealthcare\b|hospital|clinic/i,
     /manufactur/i,/\bstart[- ]?ups?\b/i,/education|university|school|college/i];
   return requirements.every(pattern=>!pattern.test(query)||pattern.test(text));
@@ -41,6 +44,7 @@ export function rankSource(s:Source){
 
 export function corroboration(company:string,pages:Source[],service:string,market:string){
   const hosts=new Set<string>();
+  const excerpts=new Set<string>();
   const buyer=normalize(company);
   const reference=pages.length ? assess(pages[0],service,market).reference : undefined;
   let contradiction="";
@@ -49,6 +53,9 @@ export function corroboration(company:string,pages:Source[],service:string,marke
     const check=assess(page,service,market);
     if(reference && check.reference && reference!==check.reference)continue;
     if(check.expired) contradiction=page.url;
+    const excerpt=normalize(page.snippet);
+    if(excerpts.has(excerpt))continue;
+    excerpts.add(excerpt);
     if(!check.reject && check.rank>=3)hosts.add(new URL(page.url).hostname.replace(/^www\./,""));
   }
   return {contradiction,support:hosts.size>1?"Multiple domains mention demand":hosts.size?"Single domain":"No corroborating demand"};

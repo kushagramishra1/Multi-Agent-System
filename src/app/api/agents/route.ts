@@ -8,7 +8,6 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
 import {
   type Source,
-  orchestrate,
   searchAndQualify,
   researchCompany,
   qualifyOpportunity,
@@ -24,6 +23,9 @@ import {
 import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
 export const maxDuration = 240;
 type Job = {
+  id?: string;
+  last_run?: string;
+  providers?: string[];
   workspace_id: string;
   user_id: string;
   maxResults?:number;
@@ -37,14 +39,14 @@ async function worker(op: string, job?: Job, p: object = {}) {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
-  const { data, error } = await db.rpc("agent_worker", {
+  const { data, error } = await db.rpc("campaign_worker", {
     secret: process.env.CRON_SECRET,
     op,
-    w: job?.workspace_id ?? null,
-    u: job?.user_id ?? null,
+    campaign: job?.id ?? null,
+    claimed: job?.last_run ?? null,
     p,
   });
-  if (error) throw Error("Worker unavailable");
+  if (error) { console.warn("campaign_rpc",op,error.code); throw Error("Worker unavailable"); }
   return data;
 }
 async function run(job: Job, db?: SupabaseClient) {
@@ -65,6 +67,17 @@ async function run(job: Job, db?: SupabaseClient) {
   const log = async (message: string) => {
     await dispatch("log", { message });
   };
+  async function existingBuyers() {
+    if (!db) return worker("existing",job);
+    const rows = [];
+    for (let offset=0; ; offset+=500) {
+      const {data,error} = await db.from("leads").select("company_name,source_url,intelligence")
+        .eq("workspace_id",w).order("id").range(offset,offset+499);
+      if (error) throw error;
+      rows.push(...data);
+      if(data.length<500) return rows;
+    }
+  }
   let stage = "Discovery";
   const started=Date.now();
   const reserve = async (provider: string | null) => {
@@ -78,37 +91,16 @@ async function run(job: Job, db?: SupabaseClient) {
         stage = message.split(" ")[0];
         await log(message);
       },
-      ...sessionProviders(job.user_id + ":" + w, reserve),
+      ...sessionProviders(job.user_id + ":" + w, reserve, db ? undefined : job.providers ?? [],
+        metric=>log("Provider "+JSON.stringify(metric))),
     };
     await log("Search started | "+job.market+" | "+job.service+" | "+job.query);
-    if (db) {
-      const { data, error } = await db
-        .from("leads")
-        .select("company_name,source_url")
-        .eq("workspace_id", w);
-      if (error) throw error;
-      const report=await searchAndQualify(job, data, tools, (result) =>
-        dispatch("save", result),
-      );
-      await log("Search finished in "+(Date.now()-started)+" ms").catch(()=>{});
-      return report;
-    }
-    const result = await orchestrate(
-      job.query,
-      job.market,
-      job.service,
-      await worker("existing", job),
-      tools,
-    );
-    if (result) {
-      stage = "Saving evidence";
-      if (await dispatch("save", result))
-        return { message: result.company + " · " + result.message };
-    }
-    const message =
-      "No new evidence-backed buyer found. Refine the search or try another market.";
-    await log(message);
-    return { message };
+    const report = await searchAndQualify(job, await existingBuyers(), tools,
+      result => dispatch("save", result));
+    await log("Search finished in "+(Date.now()-started)+" ms").catch(()=>{});
+    if (report.outcomes.some(row => row.status === "failed") && !report.outcomes.some(row=>row.status==="scored") && !db)
+      return { error: report.message };
+    return report;
   } catch (error) {
     const message =
       (error instanceof ProviderError && error.status === 429)
@@ -331,7 +323,7 @@ export async function POST(request: Request) {
 }
 export async function GET(request: Request) {
   if (
-    !process.env.CRON_SECRET ||
+    process.env.VERCEL_ENV==="preview" || !process.env.CRON_SECRET ||
     request.headers.get("authorization") !== "Bearer " + process.env.CRON_SECRET
   )
     return new Response(null, { status: 401 });
@@ -341,7 +333,15 @@ export async function GET(request: Request) {
   while (Date.now() - start < 30000 && count < 15) {
     const job = await worker("claim");
     if (!job) break;
-    if ("error" in (await run(job))) failed++;
+    try {
+      const result=await run(job);
+      const ok=!("error" in result) && !result.outcomes.some(row=>row.status==="failed");
+      await worker("finish",job,{ok});
+      if (!ok) failed++;
+    } catch {
+      // A paused or revoked campaign must not interrupt the remaining queue.
+      failed++;
+    }
     count++;
   }
   return Response.json({ count, failed }, { status: failed ? 502 : 200 });

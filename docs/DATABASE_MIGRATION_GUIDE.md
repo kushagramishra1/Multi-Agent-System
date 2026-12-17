@@ -1,3 +1,5 @@
+> **Current order.** After buyer_intent apply 20261218000000_campaign_automation.sql once. Follow [the production guide](PRODUCTION_DEPLOYMENT_GUIDE.md) and [manual actions](MANUAL_ACTIONS.md). Use the updated v2.sql fixture only after all migrations and only on a disposable database. The original procedures below are historical.
+
 # Supabase migration
 
 **PENDING MANUAL ACTION**. No hosted SQL was executed. Reviewed locally with PGlite, a simulated auth schema and real PostgreSQL functions and policies. Obtain production approval before any hosted migration.

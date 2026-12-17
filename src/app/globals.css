@@ -341,6 +341,10 @@ a { color: inherit; }
 .ops-grid>div {max-height:550px;overflow:auto;padding:4px}
 .operations .field {display:grid;gap:6px;margin:12px 0}
 .operations :is(select,textarea,input) {width:100%;padding:10px;border-radius:9px;border:1px solid #d6e0eb;background:white;font:inherit;color:inherit;min-width:0}
+.operations input[type="checkbox"] {width:1rem;height:1rem;vertical-align:middle;accent-color:#2254c5}
+.operations fieldset {border:1px solid #dbe4ec;border-radius:12px;padding:16px;min-width:0;margin:16px 0}
+.operations legend {padding:0 6px;font-weight:600}
+.operations article + article {margin-top:12px}
 .operations a {color:#2254c5}
 .operations article,.operations pre {padding:16px;border-radius:12px;background:#f4f8ff}
 

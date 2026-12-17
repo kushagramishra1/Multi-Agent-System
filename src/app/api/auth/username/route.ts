@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const lookupKey = process.env.LOGIN_LOOKUP_KEY?.trim();
-  if (!url || !key || !lookupKey) return failure(503);
+  if (process.env.NEXT_PUBLIC_PREVIEW_BLOCKED==="true" || !url || !key || !lookupKey) return failure(503);
   const client = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });

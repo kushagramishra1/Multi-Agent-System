@@ -11,7 +11,7 @@ const [split,experiment]=process.argv.slice(2);
 if(!["development","validation","test"].includes(split)||!["A","B","C","D"].includes(experiment))throw Error("Specify split and A/B/C/D");
 const load=file=>JSON.parse(fs.readFileSync(file,"utf8"));
 const filename=exp=>".benchmark/"+split+"-"+exp+".json";
-const labels=load(".benchmark/review.json");
+const labels=load(fs.existsSync(".benchmark/review-validated.json")?".benchmark/review-validated.json":".benchmark/review.json");
 checkSplit(labels);
 const benchmark=load("benchmark/candidates.json");
 const rows=benchmark.filter(r=>r.split===split);

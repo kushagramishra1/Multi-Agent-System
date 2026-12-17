@@ -1,3 +1,11 @@
+# Campaign release security verification · 17 December
+
+Local PostgreSQL fixtures exercise buyer evidence, score arithmetic, owner-only review, designated founder approval, latest contact permission, stale draft rejection, tenant separation, campaign claim replay and denial of unapproved providers. The browser exposes a manual email link only for approved, matched contacts. There is no automatic delivery integration. Keep confidential material out of prompts. No application key belongs in client props.
+
+Source URLs are display links and public evidence inputs. Model content is rendered as text. Provider fetches use fixed endpoints and reject redirects. Filters are allowlisted, approvals are checked by database triggers, campaign provider lists are validated and false claims remain subject to issuer review. These checks cannot certify content accuracy or protect a person following an untrusted link. Anonymous production home and guard checks are separate from hosted tenant isolation, SMTP, permissions, concurrency and recovery tests. Remaining controls require isolated accounts. Never use a live buyer as a test recipient. No broad security guarantee.
+
+## Historical report
+
 # Security assessment
 
 PASSED locally for tested paths. No claim of a complete security audit or absence of critical vulnerabilities.

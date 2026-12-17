@@ -1,3 +1,5 @@
+> **December release candidate.** Start with [Release readiness](docs/FINAL_RELEASE_READINESS.md), [manual setup and founder assignment](docs/MANUAL_ACTIONS.md), [deployment order](docs/PRODUCTION_DEPLOYMENT_GUIDE.md) and [acceptance matrix](docs/REQUIREMENT_TRACEABILITY_MATRIX.md). The new migration pauses prior schedules and requires a designated founder before outreach. Historical notes below describe earlier milestones.
+
 # Kryntel Growth Desk 2.0
 
 Release candidate. Weighted V2 is the default. See the [buyer verification report](docs/BUYER_VERIFICATION.md) for limits. See [architecture](docs/ARCHITECTURE.md), [setup](docs/MANUAL_SETUP.md), [migration](docs/DATABASE_MIGRATION_GUIDE.md), [evaluation](docs/ACCURACY_REPORT.md), [security](docs/SECURITY_REPORT.md), [testing](docs/SANITY_TEST_REPORT.md), [audit](docs/BASELINE_AUDIT.md) and [deployment](docs/DEPLOYMENT_GUIDE.md).
@@ -9,7 +11,7 @@ Kryntel.ai searches public sources, researches prospective buyers, scores opport
 1. Open **Lead discovery**. Enter a request, optionally preview and edit AI filters, choose a market and service, and optionally narrow the search by industry and company type. Select **Search & qualify**. Owners can schedule a daily run.
 2. The agents check buyer names and demand signals against the same public result. They skip unsupported names and duplicate buyers, then research and score up to three new buyers per interactive run. Review the source links and outcomes in the results. A search market does not establish a company address.
 3. Review the summary and hypotheses in **Company research** and the evidence in **Lead qualification & opportunity**. V2 weights seven evidence-backed ratings from 0 to 4. The form compares the weighted percentage with the V1 equal-weight score.
-4. Owners verify the buyer, active demand and dates, then save an evidenced qualification with a reason. Drafting requires 60+ overall and at least 2 each for fit, requirement, buying signals and delivery. Each new draft supersedes previous versions. Owners approve the exact revision and send manually.
+4. Owners verify the buyer, active demand and dates, then save an evidenced qualification with a reason. Drafting requires 60+ overall and at least 2 each for fit, requirement, buying signals and delivery. Each new draft supersedes previous versions. Only the designated founder approves the exact revision and verified channel. Sending remains manual.
 5. Use **Activity & history** on a company for follow-ups, meetings, proposals and outcomes. See [Operations](OPERATIONS.md) for scheduling, limits, approval and reporting.
 
 See [milestone review](MILESTONE.md) for scope, costs, verification and remaining acceptance work.
@@ -41,7 +43,7 @@ Tavily and Gemini are primary. Exa and Groq are optional fallbacks for availabil
 
 Supabase setup:
 
-1. On a new project, apply all migration files in `supabase/migrations/` in filename order, ending with `20261217010000_buyer_intent.sql`. Configure the worker as described in OPERATIONS.md. On an existing project, apply only pending migrations.
+1. On a new project, apply all migration files in `supabase/migrations/` in filename order, ending with `20261218000000_campaign_automation.sql`. Configure the worker as described in OPERATIONS.md. On an existing project, apply only pending migrations.
 2. Configure Supabase Auth's site URL and redirect allowlist for `http://localhost:3000` and the deployed app URL.
 3. Run `npm run dev` after saving the credentials. Restart an existing server after changing environment variables. Create an account in the app. A database trigger creates a private workspace for each confirmed new user. Invite/team membership administration is not included in this MVP.
 4. Confirm the account and sign in. Workspace tables use row-level security; never disable RLS or add a service-role credential to the browser.

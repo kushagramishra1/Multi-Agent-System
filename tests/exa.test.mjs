@@ -29,7 +29,10 @@ test("free-only gate and fresh company evidence", async t=>{
   assert.deepEqual(calls,["Exa"]);
   assert.equal(pages.length,2);
   assert.equal(pages[0].snippet,row.highlights.join("\n…\n"));
-  assert.equal(corroboration("Example",pages,"Software development","India").support,"Multiple domains mention demand");
+  // A syndicated copy is not independent corroboration.
+  assert.equal(corroboration("Example",pages,"Software development","India").support,"Single domain");
+  const distinct={...pages[1],snippet:"Example invites bids for a software platform"};
+  assert.equal(corroboration("Example",[pages[0],distinct],"Software development","India").support,"Multiple domains mention demand");
 });
 
 test("different tender references and partial buyer names cannot corroborate a notice",()=>{

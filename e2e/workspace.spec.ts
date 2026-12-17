@@ -15,6 +15,13 @@ for(const width of [390,1440]){
   const user={id:"00000000-0000-4000-8000-000000000001",email:"test@example.invalid",app_metadata:{},user_metadata:{},aud:"authenticated",created_at:new Date().toISOString()};
   await page.route("**/auth/v1/**",r=>r.fulfill({json:r.request().url().includes("/token")?{user,access_token:"fake.access.token",token_type:"bearer",refresh_token:"fake",expires_in:3600}:user}));
   await page.route("**/rest/v1/**",r=>r.fulfill({json:r.request().url().includes("workspace_members")?{workspace_id:user.id,role:"owner"}:[]}));
+  let campaign:Record<string,unknown>|undefined;
+  await page.route("**/rest/v1/campaigns*",r=>{
+    if(r.request().method()==="GET")return r.fulfill({json:campaign?[campaign]:[]});
+    const body=r.request().postDataJSON();
+    campaign={...campaign,...body,id:user.id,state:body.enabled?"queued":"paused",attempts:0};
+    return r.fulfill({json:campaign});
+  });
   await page.route("**/api/filters",r=>r.fulfill({json:{country:"India",industry:"Technology",companyType:"Startup",service:"AI and machine learning",buyingIntent:"Outsourcing",maxResults:8}}));
   await page.route("**/api/agents",r=>r.fulfill({json:{sources:[],outcomes:[],deferred:0,message:"No new buyer found."}}));
   await page.goto("/");
@@ -33,8 +40,18 @@ for(const width of [390,1440]){
   await page.getByRole("button",{name:/Search & qualify/}).click();
   expect((await search).postDataJSON().query).toContain("Scaleup");
   await expect(page.getByText("No new buyer found.",{exact:true})).toBeVisible();
+  const schedule=page.getByRole("button",{name:"Schedule this search"});
+  await expect(schedule).toBeDisabled();
+  await page.getByRole("checkbox",{name:"Tavily"}).check();
+  await expect(schedule).toBeDisabled();
+  await page.getByRole("checkbox",{name:"Gemini"}).check();
+  await schedule.click();
+  await page.getByRole("button",{name:"Pause search"}).click();
+  await expect(page.getByRole("button",{name:"Resume with selected providers"})).toBeDisabled();
+  expect(campaign).toMatchObject({enabled:false,providers:["Tavily","Gemini"],market:"India"});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  await page.screenshot({path:"test-results/search-"+width+".png",fullPage:true});
+  await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
+  await page.screenshot({path:"test-results/search-"+width+".png",fullPage:true,animations:"disabled",style:"nextjs-portal{display:none!important}"});
   await page.getByRole("button",{name:"Account and navigation"}).click();
   await page.getByRole("button",{name:"Sign out"}).click();
   await expect(page.getByRole("button",{name:"Sign in",exact:true}).first()).toBeVisible();
