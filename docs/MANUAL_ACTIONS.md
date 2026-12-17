@@ -1,6 +1,6 @@
 # Actions requiring a person
 
-1. **Founder designation.** Confirm the founder's Supabase user UUID and matching workspace UUID privately. Three owners exist across three workspaces. A database administrator should check the selected account holds the owner role, then bind the two values in a privileged SQL session after the campaign migration. Never distribute a service key. Do not grant founder status to all owners.
+1. **Founder designation completed on Production.** Do not repeat the insert there. For a fresh test environment, confirm the founder's Supabase user UUID and matching workspace UUID privately. A database administrator should check the selected account holds the owner role, then bind the two values in a privileged SQL session after the campaign migration. Never distribute a service key. Do not grant founder status to all owners.
 
 ```sql
 insert into kryntel_private.founders(workspace_id,user_id)

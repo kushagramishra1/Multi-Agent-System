@@ -1,6 +1,6 @@
 # Release checklist and requirement traceability
 
-Source: all nine pages of the revised project brief, sections 1–18, plus the December release request. Original PDF stays outside Git. The user supplied the progress assessment summary during review. This matrix is for the release candidate. Live evidence from master cd85a72 cannot validate changed features.
+Source: all nine pages of the revised project brief, sections 1–18, plus the December release request. Original PDF stays outside Git. The user supplied the progress assessment summary during review. This matrix is for the release candidate. Release 519be6c passed deployment smoke and one signup verification. H07–H12 in SANITY_TEST_REPORT.md cover hosted results.
 
 P0 protects access, records, release and core flow. P1 covers functional completeness. P2 covers presentation. Backend paths start in src/lib unless prefixed api/ (src/app). UI files live in src/components. DB names identify Supabase relations or routines. Test names refer to tests/*.test.mjs, browser to e2e/workspace.spec.ts. A test citation describes coverage of part of a row. It never stands for signed-in acceptance.
 
@@ -35,9 +35,9 @@ Statuses: I = IMPLEMENTED BUT UNVERIFIED, P = PARTIALLY IMPLEMENTED, B = BLOCKED
 |13.2 P1|Days 11–20 projects, contacts, signals, reminders and reports|agents.mts|operations.tsx|activity|automation|H|P|Run with a genuine verified channel|
 |13.3 P1|Days 21–30 prospect validation and feedback|evaluation.mts|dashboard.tsx|lead_feedback|v2|No labels|B|Reviewer labels, founder-approved engagement and outcomes|
 |14a P0|Modular open stack, free limits, no paid services without approval|providers.mts|dashboard.tsx|provider_usage|providers, exa|Read-only probes|P|Reconcile actual invoices, quotas and hosting terms|
-|14b P0|Privacy, isolation, permitted sources, human outreach|server-auth.ts|operations.tsx|RLS, is_founder|server-auth, database|Anonymous checks|B|Verify two hosted workspaces and founder designation|
+|14b P0|Privacy, isolation, permitted sources, human outreach|server-auth.ts|operations.tsx|RLS, is_founder|server-auth, database|OTP, RLS reads|B|Verify two hosted workspaces and founder designation|
 |15 P1|Nine 30-day targets|report.mts|operations.tsx|activity|automation|No attributed outcomes claimed|B|Compare the nine metrics in REAL_WORLD_VALIDATION_REPORT.md to genuine records|
-|16.1–8 P0|Deployed four agents, markets, evidence, contacts, projects, approvals, CRM and daily reports|api/agents|dashboard.tsx|all migrations|browser, database|Old release only|B|Hosted acceptance of rows 6–11|
+|16.1–8 P0|Deployed four agents, markets, evidence, contacts, projects, approvals, CRM and daily reports|api/agents|dashboard.tsx|all migrations|browser, database|519be6c smoke|B|Hosted acceptance of rows 6–11|
 |16.9–11 P1|Source, technical and deployment docs, costs and real demo|docs/|runbook|migration guide|CI|H|P|Peer review runbook, confirm costs and rehearse twice|
 |17.1 P0|Find by country, industry, company type or service|filters.mts|dashboard.tsx|campaigns|browser|H|I|Show editable fields persist in requests|
 |17.2 P0|Relevant companies and projects with URLs and dates|agents.mts|crm.tsx|leads|buyer|H|B|Independent human validation|

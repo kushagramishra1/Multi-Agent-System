@@ -1,3 +1,5 @@
+> Production received migration 20261218000000 by direct SQL on December 17, 2026. Founder designation is complete. Do not replay this migration. See [the release record](FINAL_RELEASE_READINESS.md).
+
 # Release and recovery
 
 ## Deployment order

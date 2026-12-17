@@ -11,14 +11,21 @@ Node uses the repository tests and disposable PGlite with simulated Auth. Playwr
 |B01|Anonymous requests rejected|PASS|e2e/workspace.spec.ts|
 |B02|390px sign-in, filters, provider consent and pause|PASS|[Fixture](screenshots/fixture-mobile.png)|
 |B03|1440px same flow|PASS|[Fixture](screenshots/fixture-desktop.png)|
-|B04|Signup and expired OTP|PASS with mocks|No delivery tested|
+|B04|Signup and expired OTP|PASS with mocks|Fixture only. See H07 for live delivery.|
 |B05|Recovery and invalid OTP|PASS with mocks|No real account edited|
 |H01|Production homepage and guards|PASS before release|200 home, four anonymous POSTs and cron GET 401|
 |H02|Live pitch prompt extraction|PASS at filter layer|Gemini 1536 ms and Groq 1608 ms. Project vs Partnership disagreement.|
-|H03|Actual delivery, session expiry and two workspaces|BLOCKED|Authorized inboxes and isolated users missing|
+|H03|Real session expiry and two browser accounts|BLOCKED|Authorized inboxes and isolated users missing|
 |H04|Scheduled execution|BLOCKED|No active campaigns, no permitted commercial scheduler test|
 |H05|Fresh search and qualification|BLOCKED|Allowance 15/15 on both. Usage and OPTIONS are connectivity checks only.|
 |H06|Independent evaluation|BLOCKED|No reviewed labels or complete prediction files|
+|H07|Signup OTP, confirmation and session sign-out|PASS|One approved confirmation email, successful verifyOtp, one owner membership, local session sign-out|
+|H08|Postgres rejects foreign reads and founder authority|PASS for read-only role simulation|Two live owner identities, one workspace each, zero foreign rows across leads, drafts, activity and schedules. No shared live workspace.|
+|H09|Verified production domain|PASS|519be6c homepage 200, guards 401. [390px](screenshots/production-signin-390.png) and [1440px](screenshots/production-signin-1440.png), no page errors or horizontal overflow.|
+|H10|Production migration|PASS|Rehearsed rollback, 8 triggers, 5 RLS tables, old worker denied, new worker granted. Preserved row counts.|
+|H11|Runtime observability|BLOCKED|CLI returned zero log records. No inference about error rate.|
+|H12|Offline script replay|PASS twice|Two review holds and expired Met Office. No live search or complete demo sign-off.|
+|N65a|Extended database subcase, not an extra Node test|PASS|Member reads and notes, cannot approve, loses access on removal. Manual send, reminder, reply, meeting, proposal, negotiation, win and receipt in rollback-only PGlite.|
 |N1|Reject unsupported buyers and evidence|PASS|(24.6034ms)|
 |N2|Qualify a supported buyer and discard unsupported budget and contact|PASS|(3.2167ms)|
 |N3|Low signals and model failure leave evidence available without a draft|PASS|(5.3346ms)|

@@ -4,6 +4,10 @@ Local PostgreSQL fixtures exercise buyer evidence, score arithmetic, owner-only 
 
 Source URLs are display links and public evidence inputs. Model content is rendered as text. Provider fetches use fixed endpoints and reject redirects. Filters are allowlisted, approvals are checked by database triggers, campaign provider lists are validated and false claims remain subject to issuer review. These checks cannot certify content accuracy or protect a person following an untrusted link. Anonymous production home and guard checks are separate from hosted tenant isolation, SMTP, permissions, concurrency and recovery tests. Remaining controls require isolated accounts. Never use a live buyer as a test recipient. No broad security guarantee.
 
+## Production checks
+
+Real signup verification and sign-out passed. In a read-only transaction two existing owner identities were exercised under PostgreSQL authenticated role with scoped claims. Neither could see foreign lead, draft, activity or campaign rows. The designated founder check succeeded only in the intended workspace. The hosted DB had no shared membership for a live team test. Local rollback fixtures tested same-workspace collaboration and revocation. Cross-account HTTP sessions, hosted write isolation, recovery and negative OTP delivery remain open.
+
 ## Historical report
 
 # Security assessment
