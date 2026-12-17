@@ -53,6 +53,7 @@ export type Lead = {
 };
 
 type ScoreReason = {
+  source?: string;
   criterion: string;
   rating: number;
   evidence: string;
@@ -138,7 +139,7 @@ function MetricCard({
 }
 
 type Providers = { version:"v1"|"v2"; search: string | null; ai: string | null };
-type Suggestion = NonNullable<ReturnType<typeof import("@/lib/review.mts").validateReview>> & {intelligence: Intelligence};
+type Suggestion = NonNullable<ReturnType<typeof import("@/lib/review.mts").validateReview>> & {intelligence: Intelligence;sources:Record<string,string>};
 
 export function Dashboard({ providers }: { providers: Providers }) {
   const [user, setUser] = useState<User | null>(null);
@@ -249,6 +250,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [qualifyingLead, setQualifyingLead] = useState<Lead | null>(null);
   const [qualificationRatings, setQualificationRatings] = useState<Record<string, number>>({});
   const [qualificationEvidence, setQualificationEvidence] = useState<Record<string, string>>({});
+  const [evidenceSources,setEvidenceSources]=useState<Record<string,string|undefined>>({});
   const [qualificationAction, setQualificationAction] = useState("");
   const [qualificationError, setQualificationError] = useState("");
   const [savingQualification, setSavingQualification] = useState(false);
@@ -355,6 +357,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
     const reasons = lead.score_reasons ?? [];
     setQualificationRatings(Object.fromEntries(reasons.map((item) => [item.criterion, item.rating])));
     setQualificationEvidence(Object.fromEntries(reasons.map((item) => [item.criterion, item.evidence])));
+    setEvidenceSources(Object.fromEntries(reasons.map(item=>[item.criterion,item.source])));
     setFacts(lead.research_facts ?? "");
     setHypothesis(lead.research_hypothesis ?? "");
     setQualificationAction(lead.next_action ?? "");
@@ -407,7 +410,8 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       criterion: item.id,
       rating: qualificationRatings[item.id] ?? 0,
       evidence: (qualificationEvidence[item.id] ?? "").trim(),
-      source: qualificationRatings[item.id] ? reviewIntel.pages?.find(page=>[page.title,page.snippet].join("\n").includes(qualificationEvidence[item.id]?.trim()))?.url : undefined,
+      source: qualificationRatings[item.id] ? reviewIntel.pages?.filter(page=>[page.title,page.snippet].join("\n").includes(qualificationEvidence[item.id]?.trim()))
+        .sort((a,b)=>Number(b.url===evidenceSources[item.id])-Number(a.url===evidenceSources[item.id]))[0]?.url : undefined,
     }));
     const missingEvidence = reasons.find((item) => item.rating > 0 && (!item.source||item.evidence.length<8));
     if (missingEvidence) {
@@ -624,6 +628,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
         <b>{priority(qualificationScore)} | Evidence confidence: {qualifyingLead.confidence??"Unverified"}</b>
         <p>Outreach: {ready(qualifyingLead)?"Ready for human review":qualifyingLead.gate_reasons?.join(", ")||"Verify identity, dates and requirement"}</p>
         <p>V1 {qualificationScoreFor(qualificationRatings)} / V2 {qualificationScoreFor(qualificationRatings,"v2")} | Signal: {reviewIntel.strength??"Unknown"}</p>
+        <p>Submission deadline {reviewIntel.deadline || "unknown"}. Check the original notice for the exact cutoff and any amendments.</p>
         <p>{reviewIntel.support} {reviewIntel.contradiction&&<a href={sourceKey(reviewIntel.contradiction)?reviewIntel.contradiction:undefined} target="_blank" rel="noreferrer">Check possible closure</a>}</p>
         <b>Source excerpt</b><p>{qualifyingLead.source_snippet}</p>
         {reviewIntel.pages?.map(p=><details key={p.url}><summary>{p.title} | {p.published_at||"Date unknown"}</summary><p>{p.snippet}</p><a href={sourceKey(p.url)?p.url:undefined} target="_blank" rel="noreferrer">Check source</a></details>)}
@@ -656,6 +661,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             setQualificationAction(suggestion.nextAction);
             setQualificationRatings(suggestion.ratings);
             setQualificationEvidence(suggestion.evidence);
+            setEvidenceSources(suggestion.sources);
             setSuggestion(null);
           }}>Replace form with suggestions for review</button>
         </section>}

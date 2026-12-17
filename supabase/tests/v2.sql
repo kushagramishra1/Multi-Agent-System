@@ -23,12 +23,19 @@ begin
  raise exception 'Unsupported quote';
  exception when check_violation then null; end;
  update public.leads set intelligence=info,score_reasons=r,lead_score=95,next_action='test',research_facts=q where id=l;
+ update public.leads set score_reasons=jsonb_set(r,'{2,rating}','1'),lead_score=80,
+   verified_until=current_date,review_reason='Testing weak buying intent' where id=l;
+ begin
+ insert into public.outreach_drafts(workspace_id,lead_id,subject,body) values(w,l,'Weak intent','test');
+ raise exception 'Weak buying intent passed';
+ exception when raise_exception then if sqlerrm not like 'Outreach requires%' then raise;end if;end;
+ update public.leads set score_reasons=r,lead_score=95,verified_until=null,review_reason='Restore strong intent' where id=l;
  begin
  insert into public.outreach_drafts(workspace_id,lead_id,subject,body) values(w,l,'Unverified','test');
  raise exception 'Unverified buyer passed';
  exception when raise_exception then if sqlerrm not like 'Outreach requires%' then raise;end if;end;
  update public.leads set verified_until=current_date,review_reason='Checked buyer and scope' where id=l;
- if (select count(*) from public.claim_evidence where verification_status='verified')<>6 then raise exception 'Evidence';end if;
+ if (select count(*) from public.claim_evidence where verification_status='verified' and revision=(select revision from public.leads where id=l))<>6 then raise exception 'Evidence';end if;
  insert into public.lead_feedback(workspace_id,lead_id,category) values(w,l,'Relevant lead');
  insert into public.outreach_drafts(workspace_id,lead_id,subject,body) values(w,l,'Review','test') returning id into d;
  if not public.approve_draft(d) then raise exception 'Approval';end if;

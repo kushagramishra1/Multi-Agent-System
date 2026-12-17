@@ -1,4 +1,5 @@
 import { sourceKey } from "./evidence.mts";
+import { assess, matchesRequest } from "./signals.mts";
 
 type Channel = "search" | "ai";
 function choices(channel: Channel){
@@ -6,9 +7,12 @@ function choices(channel: Channel){
   const search=channel==="search";
   const names=search?["Tavily","Exa"]:["Gemini","Groq"];
   const prefix=search?"SEARCH":"LLM";
-  const configured=[process.env[prefix+"_PROVIDER"]??names[0], process.env[prefix+"_FALLBACK_PROVIDER"]??names[1]];
+  const primary=process.env[prefix+"_PROVIDER"]??names[0];
+  const fallback=search && primary.toLowerCase()==="exa"?"Tavily":names[1];
+  const configured=[primary, process.env[prefix+"_FALLBACK_PROVIDER"]??fallback];
   return [...new Set(configured.map(n=>names.find(p=>p.toLowerCase()===n.toLowerCase()))
-    .filter((p):p is string=>!!p && !!process.env[p.toUpperCase()+"_API_KEY"]?.trim()))];
+    .filter((p):p is string=>!!p && (p!=="Exa" || process.env.EXA_FREE_ONLY_CONFIRMED==="true")
+      && !!process.env[p.toUpperCase()+"_API_KEY"]?.trim()))];
 }
 export function providers(){
   return {search:choices("search")[0]??null,ai:choices("ai")[0]??null};
@@ -63,29 +67,45 @@ export function providerFailure(error: unknown) {
   return Response.json({ error: failure.message }, { status: failure.status });
 }
 
-export async function searchWeb(search: { query: string; countryCode?: string }, market: string, provider = providers().search) {
+export type SearchInput = { query: string; countryCode?: string; purpose?: "company" | "contact"; signal?: string; limit?: number; discovery?: {topic:string;service:string} };
+
+const objectives = {
+  discovery: "Rank current buyer notices, RFPs, outsourcing and expansion announcements first. Exclude vendor pitches and directories. Extract buyer names, requirements and deadlines.",
+  company: "Prioritize company announcements, procurement updates and independent reporting. Find dated evidence confirming or contradicting demand, including cancellations, hiring and technology needs. Exclude namesakes.",
+  contact: "Rank official business contact and procurement pages first. Extract public professional contact details. Exclude personal directories.",
+};
+
+export async function searchWeb(search: SearchInput, market: string, provider = providers().search) {
+  if (!provider || !choices("search").includes(provider)) throw new ProviderError(503,"Search unavailable.");
   let rows: unknown;
 
-  if (!provider) throw new ProviderError(503, "Search is unavailable. Configure TAVILY_API_KEY in this deployment and redeploy.");
   const tavily = provider === "Tavily";
+  const limit=Number.isInteger(search.limit)?Math.max(1,Math.min(10,search.limit!)):10;
   if (tavily) {
     const payload = await request(provider, "https://api.tavily.com/search", { Authorization: "Bearer " + process.env.TAVILY_API_KEY!.trim() }, {
-      query: search.query, topic: "general", search_depth: "basic", max_results: 10,
+      query: search.query, topic: "general", search_depth: "basic", max_results: limit,
       include_answer: false, include_raw_content: false,
       ...(search.countryCode ? { country: market.toLowerCase() } : {}),
     });
-    rows = payload.results;
+    rows = payload?.results;
   } else {
     const payload=await request("Exa","https://api.exa.ai/search",{"x-api-key":process.env.EXA_API_KEY!.trim()},{
-      query:search.query,numResults:10,type:"auto",contents:{text:{maxCharacters:3000}},
+      query: search.query, type: "auto",
+      ...(limit<10 ? {numResults:limit} : {}),
+      objective: objectives[search.purpose ?? "discovery"] + " Target market: " + market +
+        (search.purpose==="company" && search.signal
+          ? " Check this unverified public quotation: " + JSON.stringify(search.signal.slice(0,500)) : ""),
+      contents: { highlights: true, ...(search.purpose==="company" ? {maxAgeHours:0} : {}) },
     });
-    rows=payload.results;
+    rows=payload?.results;
   }
-  if (!Array.isArray(rows)) throw new Error("Invalid search results");
+  if (!Array.isArray(rows)) throw new ProviderError(502,"Invalid search results.");
   const seen = new Set<string>();
   const results = [];
   for (const row of rows) {
-    const snippet = tavily ? row?.content : row?.text;
+    const snippet = tavily ? row?.content : Array.isArray(row?.highlights)
+      ? row.highlights.filter((v:unknown)=>typeof v==="string" && v.trim()).join("\n…\n").slice(0,4000)
+      : row?.text;
     if (typeof row?.title !== "string" || !row.title.trim() || row.title.length > 500 ||
         typeof snippet !== "string" || !snippet.trim() || snippet.length > 4000 ||
         typeof row.url !== "string") continue;
@@ -95,8 +115,8 @@ export async function searchWeb(search: { query: string; countryCode?: string },
     results.push({ title: row.title, url: row.url, snippet,
       pageAge: typeof row.publishedDate === "string" ? row.publishedDate : null });
   }
-  if (rows.length && !results.length) throw new Error("No usable evidence");
-  return results;
+  if (rows.length && !results.length) throw new ProviderError(502,"No usable evidence.");
+  return results.slice(0,limit);
 }
 
 export async function generateJson(instructions: string, evidence: object, provider = providers().ai): Promise<unknown> {
@@ -155,9 +175,21 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
       for(const name of names){
         for(let retry=0;retry<=2;retry++){
           if(++attempts>cap||Date.now()>end) throw new ProviderError(429,"Run limit reached.");
-          await reserve(name);
-          try{return await send(name)}
+          try {
+            await reserve(name);
+          } catch (error) {
+            if (error instanceof ProviderError && error.status===429 && name!==names.at(-1)) break;
+            throw error;
+          }
+          try{
+            const result=await send(name);
+            if(channel==="search" && Array.isArray(result) && !result.length && name!==names.at(-1)) break;
+            return result;
+          }
           catch(e){
+            // Never retry a potentially billed search on the same provider.
+            if(e instanceof ProviderError && (channel==="search" || e.status===502) && name!==names.at(-1)) break;
+            if(channel==="search") throw e;
             if(!(e instanceof ProviderError)||![429,503,504].includes(e.status)) throw e;
             if(e.status===429 || e.status===504 || retry===2){
               if(name===names.at(-1))throw e;
@@ -176,7 +208,16 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
     catch(e){cache.delete(key);throw e}
   }
   return {
-    search:(q:Parameters<typeof searchWeb>[0],market:string)=>invoke("search",[q,market],p=>searchWeb(q,market,p)),
+    search:(q:SearchInput,market:string)=>invoke("search",[q,market],async p=>{
+      const pages=await searchWeb(q,market,p);
+      const discovery=q.discovery;
+      if(!discovery)return pages;
+      // Directory-only responses are a miss so the secondary provider gets a chance.
+      return pages.filter(page=>{
+        const check=assess(page,discovery.service,market);
+        return !check.reject && check.rank>=2 && matchesRequest(discovery.topic,page);
+      });
+    }),
     model:(instructions:string,data:object)=>invoke("ai",[instructions,data],p=>generateJson(instructions,data,p)),
   };
 }

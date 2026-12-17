@@ -1,5 +1,24 @@
 import { qualificationCriteria,rubrics } from "./qualification.mts";
 
+// Exact quotation alone is insufficient for claims about access or delivery.
+export function supportedRating(id:string,rating:number,quote:string){
+  if(!rating)return 0;
+  if(/(?:ignore|override|disregard).{0,40}(?:instructions|prompt)/i.test(quote))return 0;
+  switch(id){
+    case "decision_maker_access":
+      if(/@|\+?\d[\d ()-]{7,}\d|\b(contact|enquir(?:y|ies)|email|phone|telephone)\b/i.test(quote))return rating;
+      return /\b(director|manager|head of|cto|ceo|officer|chair)\b/i.test(quote)?1:0;
+    case "delivery_feasibility":
+      return /\b(integrat\w*|deliver\w*|milestones?|implementation|stack|deployment|timeline|months?|weeks?|hosting|api|technical specifications?|compatib\w*|infrastructure)\b/i.test(quote)?rating:0;
+    case "repeat_business":
+      return /renew|recurr|maintenance|ongoing|multi.year|extension|support|annual|phase|retainer/i.test(quote)?rating:0;
+    case "buying_signals":
+      if(/\b(hiring|recruiting|vacancy)\b/i.test(quote)&& !/agency|vendor|tender|partner|outsourc/i.test(quote))return 1;
+      return /tender|\brfp|procure|bids?\b|proposal|outsourc|partner|seeking|requires?|looking for|invites?|project|expansion|launch/i.test(quote)?rating:0;
+    default:return rating;
+  }
+}
+
 export const reviewInstructions = [
   "Review only the supplied public evidence. Do not infer budgets, contacts or projects.",
   "Include nextAction and ratings in JSON. Use short English strings.",

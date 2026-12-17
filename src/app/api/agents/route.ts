@@ -69,11 +69,11 @@ async function run(job: Job, db?: SupabaseClient) {
   const started=Date.now();
   const reserve = async (provider: string | null) => {
     if (!provider || !(await dispatch("quota", { provider })))
-      throw Error("Quota");
+      throw new ProviderError(429, "Provider quota reached.");
   };
   try {
     const tools: Tools = {
-      version:process.env.QUALIFICATION_VERSION==="v2"?"v2":"v1",
+      version:process.env.QUALIFICATION_VERSION==="v1"?"v1":"v2",
       log: async (message) => {
         stage = message.split(" ")[0];
         await log(message);
@@ -111,7 +111,6 @@ async function run(job: Job, db?: SupabaseClient) {
     return { message };
   } catch (error) {
     const message =
-      (error instanceof Error && error.message === "Quota") ||
       (error instanceof ProviderError && error.status === 429)
         ? "Provider unavailable or daily quota reached."
         : stage + " failed. Check provider availability and retry.";
@@ -145,7 +144,7 @@ export async function POST(request: Request) {
         throw new ProviderError(limit.status, (await limit.json()).error);
     }
     const tools: Tools = {
-      version:process.env.QUALIFICATION_VERSION==="v2"?"v2":"v1",
+        version:process.env.QUALIFICATION_VERSION==="v1"?"v1":"v2",
       log: async () => {},
       ...sessionProviders(auth.userId + ":" + lead.workspace_id, quota),
     };
@@ -271,6 +270,7 @@ export async function POST(request: Request) {
         hypothesis: research.hypothesis,
         nextAction: opportunity.nextAction,
         intelligence: opportunity.intel,
+        sources: Object.fromEntries(reasons.map(r=>[r.criterion,r.source])),
         ratings: Object.fromEntries(
           reasons.map((r) => [r.criterion, r.rating]),
         ),

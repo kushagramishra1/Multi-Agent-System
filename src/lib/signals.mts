@@ -6,18 +6,32 @@ export const normalize=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu," 
 const matches=[/\b(ai|ml|rag|chatbot|llm|machine learning|artificial intelligence)\b/i,
   /software|application|portal|web|saas|development|platform/i,
   /cloud|moderni[sz]|transformation|consulting|integration/i,/automat|processing|workflow/i,/partner|outsourc|white.label|maintenance/i];
+export function closingDate(text:string){
+  const value=text.match(/\b(?:submission deadline|deadline(?: for (?:bids|proposals|submissions))?|closing date|due by|closes|closing in \d+ days left)\b[\s:·-]*(?:remains |is )?(?:\d{1,2}:\d\d\s*(?:am|pm)?(?: [a-z]{2,5})? )?(?:on )?(?:[a-z]+day,\s*)?(\d{4}-\d\d-\d\d|\d{1,2}\s+[a-z]+\s+\d{4}|[a-z]+\s+\d{1,2},?\s+\d{4})/i)?.[1];
+  if(!value)return null;
+  const ms=Date.parse(value.includes("-")?value+"T00:00:00Z":value+" UTC");
+  return Number.isFinite(ms)?new Date(ms).toISOString().slice(0,10):null;
+}
 export function assess(source:Source,service:string,market:string){
   const text=source.title+" "+source.snippet;
-  const deadline=text.match(/(?:deadline|closing date|due by|closes)\s*:?\s*(\d{4}-\d\d-\d\d|\d{1,2} [a-z]+ \d{4})/i)?.[1];
-  const expired=!!deadline&&Date.parse(deadline)+86400000<=Date.now()||/\b(expired|closed for bids|contract awarded|cancelled|no longer accepting|submissions closed)\b/i.test(text);
+  const deadline=closingDate(text);
+  const expired=!!deadline&&deadline<new Date().toISOString().slice(0,10)||/\b(expired|closed for bids|contract awarded|cancelled|canceled|no longer accepting|submissions closed|bidding closed)\b/i.test(text);
   const reference=text.match(/\b(?:rfp|tender|notice)\s*(?:no\.?|id|ref|#|:)\s*([\w/-]{5,})/i)?.[1]?.toLowerCase();
-  const strength=/\b(rfp|tender|invites bids|request for proposals?|seeking to outsource|outsourcing requirement)\b/i.test(text)?4:
+  const strength=/\b(rfps?|tenders?|invit(?:es?|ation to) (?:sealed )?bids?|request for proposals?|seeking to outsource|outsourcing requirement|hiring of (?:an? )?agency)\b/i.test(text)?4:
     /(?:seeks?|seeking|requests?|requires?|looking for|needs?).{0,65}(vendor|provider|partner|supplie|agency)/i.test(text)?3:
     /project|launch|expan|initiative/i.test(text)?2:/hiring|vacancy|recruit/i.test(text)?1:0;
   const conflict=markets.slice(1).some(m=>text.toLowerCase().includes(m.toLowerCase()))&&market!=="Any market"&&!text.toLowerCase().includes(market.toLowerCase());
   const irrelevant=matches.some(r=>r.test(text))&&!matches[services.findIndex(s=>s===service)]?.test(text);
-  const reject=expired||conflict||irrelevant||/we (offer|provide|sell)|top \d+ agencies|company directory|hire our|ignore previous instructions/i.test(text);
-  return {reject,reference,expired,strength:["Insufficient","Weak","Moderate","Strong","Very strong"][strength],rank:strength};
+  const directory=/\b(?:best|top|leading)\b.{0,90}\b(?:companies|agencies|providers|firms|startups)\b|firms.{0,40}compared/i.test(source.title);
+  const reject=expired||conflict||irrelevant||directory||/we (offer|provide|sell)|company directory|hire our|(?:ignore|disregard|override).{0,40}(?:instructions|prompt)|system prompt/i.test(text);
+  return {reject,reference,expired,deadline,strength:["Insufficient","Weak","Moderate","Strong","Very strong"][strength],rank:strength};
+}
+export function matchesRequest(query:string,source:Source){
+  const text=source.title+" "+source.snippet;
+  if(/\bAI automation\b/i.test(query) && (!matches[0].test(text)||!matches[3].test(text)))return false;
+  const requirements=[/white[- ]?label/i,/\bSaaS\b/i,/\bhealthcare\b|hospital|clinic/i,
+    /manufactur/i,/\bstart[- ]?ups?\b/i,/education|university|school|college/i];
+  return requirements.every(pattern=>!pattern.test(query)||pattern.test(text));
 }
 export function rankSource(s:Source){
   const trusted=/\.(gov|gov\.uk|gov\.in|nic\.in|gov\.au)$/i.test(new URL(s.url).hostname);
@@ -27,10 +41,13 @@ export function rankSource(s:Source){
 
 export function corroboration(company:string,pages:Source[],service:string,market:string){
   const hosts=new Set<string>();
+  const buyer=normalize(company);
+  const reference=pages.length ? assess(pages[0],service,market).reference : undefined;
   let contradiction="";
   for(const page of pages){
-    if(!normalize(page.title+" "+page.snippet).includes(normalize(company)))continue;
+    if(!buyer || !(" "+normalize(page.title+" "+page.snippet)+" ").includes(" "+buyer+" "))continue;
     const check=assess(page,service,market);
+    if(reference && check.reference && reference!==check.reference)continue;
     if(check.expired) contradiction=page.url;
     if(!check.reject && check.rank>=3)hosts.add(new URL(page.url).hostname.replace(/^www\./,""));
   }

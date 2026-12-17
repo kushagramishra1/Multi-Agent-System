@@ -40,6 +40,7 @@ export async function contactPages(
 ) {
   const pages = await tools.search(
     {
+      purpose: "contact",
       query:
         '"' +
         company +

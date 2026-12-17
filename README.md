@@ -1,6 +1,6 @@
 # Kryntel Growth Desk 2.0
 
-Release candidate. Keep V1 active pending independent evaluation. See [architecture](docs/ARCHITECTURE.md), [setup](docs/MANUAL_SETUP.md), [migration](docs/DATABASE_MIGRATION_GUIDE.md), [evaluation](docs/ACCURACY_REPORT.md), [security](docs/SECURITY_REPORT.md), [testing](docs/SANITY_TEST_REPORT.md), [audit](docs/BASELINE_AUDIT.md) and [deployment](docs/DEPLOYMENT_GUIDE.md).
+Release candidate. Weighted V2 is the default. See the [buyer verification report](docs/BUYER_VERIFICATION.md) for limits. See [architecture](docs/ARCHITECTURE.md), [setup](docs/MANUAL_SETUP.md), [migration](docs/DATABASE_MIGRATION_GUIDE.md), [evaluation](docs/ACCURACY_REPORT.md), [security](docs/SECURITY_REPORT.md), [testing](docs/SANITY_TEST_REPORT.md), [audit](docs/BASELINE_AUDIT.md) and [deployment](docs/DEPLOYMENT_GUIDE.md).
 
 Kryntel.ai searches public sources, researches prospective buyers, scores opportunities and prepares outreach for founder approval.
 
@@ -8,8 +8,8 @@ Kryntel.ai searches public sources, researches prospective buyers, scores opport
 
 1. Open **Lead discovery**. Enter a request, optionally preview and edit AI filters, choose a market and service, and optionally narrow the search by industry and company type. Select **Search & qualify**. Owners can schedule a daily run.
 2. The agents check buyer names and demand signals against the same public result. They skip unsupported names and duplicate buyers, then research and score up to three new buyers per interactive run. Review the source links and outcomes in the results. A search market does not establish a company address.
-3. Review the summary and hypotheses in **Company research** and the evidence in **Lead qualification & opportunity**. Seven equally weighted ratings from 0 to 4 produce a rounded percentage. Positive ratings require evidence. A total of 23 out of 28 first crosses the high-priority threshold of 80.
-4. Owners verify the buyer, active demand and dates, then save an evidenced qualification with a reason. Drafting requires 60+ overall and at least 2 each for fit, requirement and delivery. Each new draft supersedes previous versions. Owners approve the exact revision and send manually.
+3. Review the summary and hypotheses in **Company research** and the evidence in **Lead qualification & opportunity**. V2 weights seven evidence-backed ratings from 0 to 4. The form compares the weighted percentage with the V1 equal-weight score.
+4. Owners verify the buyer, active demand and dates, then save an evidenced qualification with a reason. Drafting requires 60+ overall and at least 2 each for fit, requirement, buying signals and delivery. Each new draft supersedes previous versions. Owners approve the exact revision and send manually.
 5. Use **Activity & history** on a company for follow-ups, meetings, proposals and outcomes. See [Operations](OPERATIONS.md) for scheduling, limits, approval and reporting.
 
 See [milestone review](MILESTONE.md) for scope, costs, verification and remaining acceptance work.
@@ -35,13 +35,13 @@ Tavily and Gemini are primary. Exa and Groq are optional fallbacks for availabil
 | TAVILY_API_KEY | Search | Server only, basic search with up to ten results |
 | GEMINI_API_KEY | Research, scoring suggestions and drafts | Server only |
 | GEMINI_MODEL | Optional model override | Defaults to gemini-3.1-flash-lite |
-| EXA_API_KEY | Optional search | Server only |
+| EXA_API_KEY | Optional search | Server only. Requires EXA_FREE_ONLY_CONFIRMED=true after checking billing. See [setup](docs/MANUAL_SETUP.md). |
 | GROQ_API_KEY | Optional generation | Server only |
 | `NEXT_PUBLIC_APP_URL` | Auth redirects / deployment | Optional override for signup redirects. Defaults to the current browser origin |
 
 Supabase setup:
 
-1. On a new project, apply all migration files in `supabase/migrations/` in filename order, ending with `20261216010000_v2.sql`. Configure the worker as described in OPERATIONS.md. On an existing project, apply only pending migrations.
+1. On a new project, apply all migration files in `supabase/migrations/` in filename order, ending with `20261217010000_buyer_intent.sql`. Configure the worker as described in OPERATIONS.md. On an existing project, apply only pending migrations.
 2. Configure Supabase Auth's site URL and redirect allowlist for `http://localhost:3000` and the deployed app URL.
 3. Run `npm run dev` after saving the credentials. Restart an existing server after changing environment variables. Create an account in the app. A database trigger creates a private workspace for each confirmed new user. Invite/team membership administration is not included in this MVP.
 4. Confirm the account and sign in. Workspace tables use row-level security; never disable RLS or add a service-role credential to the browser.

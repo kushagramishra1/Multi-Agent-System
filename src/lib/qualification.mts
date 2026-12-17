@@ -39,6 +39,7 @@ export function gates(score:number|null,reasons:Reason[],verified:boolean,closed
     (score??0)<60 && "Score below 60",
     rating("service_fit")<2 && "Insufficient service fit",
     rating("requirement_evidence")<2 && "Research requirement",
+    rating("buying_signals")<2 && "Insufficient buying intent",
     rating("delivery_feasibility")<2 && "Review delivery feasibility",
     reasons.some(r=>r.rating>0&&!r.evidence?.trim()) && "Missing evidence",
   ].filter((v):v is string=>!!v);

@@ -8,16 +8,16 @@ import {
   qualificationCriteria,
   qualificationScoreFor, gates, type Version, type Reason,
 } from "./qualification.mts";
-import { reviewInstructions, validateReview } from "./review.mts";
+import { reviewInstructions, supportedRating, validateReview } from "./review.mts";
 import { sourceKey, validDraft } from "./evidence.mts";
-import { corroboration, assess, normalize,rankSource } from "./signals.mts";
+import { corroboration, assess, normalize,rankSource, matchesRequest, closingDate } from "./signals.mts";
 import { buildDiscoverySearch } from "./discovery-query.mts";
 
 export type Source = { title: string; url: string; snippet: string; pageAge?:string|null };
 export type Tools = {
   version?:Version;
   search: (
-    search: { query: string; countryCode?: string },
+    search: import("./providers.mts").SearchInput,
     market: string,
   ) => Promise<Source[]>;
   model: (instructions: string, data: object) => Promise<unknown>;
@@ -45,7 +45,7 @@ export type Discovery = {
   kind: string;
 };
 
-async function discoverLeads(
+export async function discoverLeads(
   query: string,
   market: string,
   service: string,
@@ -56,11 +56,16 @@ async function discoverLeads(
 ) {
   const search = buildDiscoverySearch(query, market, service);
   if (!search) throw Error("Invalid search");
-  const intent =
-    ' ("RFP" OR tender OR "seeking vendor" OR outsourcing OR "technology partner" OR "product launch" OR expansion)';
+  const intent = ' ("invites bids" OR "request for proposal" OR "we are seeking" OR "looking for an agency")';
+  if(tools.version){
+    // Prefer buyer language over long lists of service synonyms that attract vendor directories.
+    const topic=query.replace(/^find\s+/i,"").replace(/\s+/g," ").trim();
+    search.query=[topic,service,market==="Any market"?"":market].filter(Boolean).join(" ");
+  }
   if (search.query.length + intent.length <= 400) search.query += intent;
   search.query=search.query.slice(0,400);
-  const sources = (await tools.search(search, market)).slice(0,maxResults);
+  const sources = (await tools.search({...search,limit:maxResults,
+    discovery:tools.version?{topic:query,service}:undefined}, market)).slice(0,maxResults);
   await tools.log("Discovery · " + sources.length + " search results");
   const buyers: Discovery[] = [];
   if (!sources.length) return { sources, buyers };
@@ -97,7 +102,8 @@ async function discoverLeads(
     const key = sourceKey(source.url);
     const check=assess(source,service,market);
     if (
-      !company || (tools.version && !check.rank) || check.reject || (check.reference && opportunities.has(check.reference)) ||
+      !company || (tools.version && (check.rank<2 || !matchesRequest(query,source) ||
+        !(" "+normalize(text)+" ").includes(" "+normalize(company)+" "))) || check.reject || (check.reference && opportunities.has(check.reference)) ||
       signal.length < 8 ||
       names.has(normalize(company)) ||
       !key ||
@@ -139,6 +145,8 @@ export async function researchCompany(
   const related = (
     await tools.search(
       {
+        purpose: "company",
+        signal,
         query:
           '"' +
           company +
@@ -210,7 +218,7 @@ export async function researchCompany(
     contactSearch,
     project,
     budget: project ? exact(response.budget, text) : "",
-    deadline: project ? exact(response.deadline, text) : "",
+    deadline: closingDate(text) ?? (project ? exact(response.deadline, text) : ""),
     skills: project ? exact(response.skills, text, 450) : "",
 
     industry: verifiedText(response.industry),
@@ -285,7 +293,13 @@ export async function qualifyOpportunity(
     evidence,
   );
   if (!review) throw Error("Invalid qualification");
-  if(tools.version && intel.strength==="Weak"){
+  if(tools.version){
+    for(const {id} of qualificationCriteria){
+      review.ratings[id]=supportedRating(id,review.ratings[id],review.evidence[id]??"");
+      if(!review.ratings[id])delete review.evidence[id];
+    }
+  }
+  if(tools.version && (intel.contradiction || ["Weak","Insufficient","Moderate"].includes(intel.strength))){
     for(const id of ["requirement_evidence","buying_signals"])if(review.ratings[id]>1)review.ratings[id]=1;
   }
   const reasons = qualificationCriteria.map(({ id }) => ({

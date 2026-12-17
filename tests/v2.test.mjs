@@ -17,8 +17,8 @@ test("V2 scores and band edges",()=>{
 });
 test("every gate applies independently",()=>{
  assert.deepEqual(gates(60,reasons,true,false),[]);
- for(const i of [0,1,5])assert.ok(gates(90,reasons.map((r,j)=>i===j?{...r,rating:1}:r),true,false).length);
- assert.equal(gates(59,[{...reasons[0],evidence:""}],false,true).length,6);
+ for(const i of [0,1,2,5])assert.ok(gates(90,reasons.map((r,j)=>i===j?{...r,rating:1}:r),true,false).length);
+ assert.equal(gates(59,[{...reasons[0],evidence:""}],false,true).length,7);
  assert.ok(!ready({status:"qualified",verified_until:"2000-01-01",verified_by:"x",gate_reasons:[]}));
 });
 test("reject unknown filters and unsafe sources",()=>{
@@ -37,6 +37,7 @@ test("intent, expiry and company normalization",()=>{
 test("reserve fallback attempts, coalesce and scope caches",async t=>{
  process.env.TAVILY_API_KEY="primary";
  process.env.EXA_API_KEY="fallback";
+ process.env.EXA_FREE_ONLY_CONFIRMED="true";
  const calls=[];
  t.mock.method(globalThis,"fetch",async url=>url.includes("tavily")?new Response(null,{status:429}):Response.json({results:[{url:"https://example.org",title:"Example",text:"Example requests proposals"}]}));
  const session=user=>sessionProviders(user,async p=>{calls.push(p)});

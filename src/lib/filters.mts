@@ -1,5 +1,8 @@
 import {markets,services,type Market,type Service} from "./services.ts";
 export const intents=["Outsourcing","RFP or tender","Technology partner","Expansion","Any intent"] as const;
+export const filterInstructions =
+  "Extract filters only. Return JSON with exactly country, industry, companyType, service, buyingIntent, maxResults. Select exact names from these lists: "+JSON.stringify({country:markets,service:services,buyingIntent:intents})+
+  ". Use Any market and Any intent when unspecified. Industry and companyType are short plain text labels up to 40 characters or empty strings. Use Technology for AI startups. Prefer the requested deliverable for service, outsourcing describes intent. Use Outsourcing and partnerships for white-label partnerships. maxResults is an integer 1 to 10, default 10.";
 export type Filters={country:Market;industry:string;companyType:string;service:Service;buyingIntent:typeof intents[number];maxResults:number};
 export function parseFilters(value:unknown){
   if(!value||typeof value!=="object"||Object.keys(value).sort().join()!=="buyingIntent,companyType,country,industry,maxResults,service")return null;

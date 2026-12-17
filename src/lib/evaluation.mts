@@ -1,7 +1,7 @@
 import {normalize} from "./signals.mts";
 import {sourceKey} from "./evidence.mts";
 export type Candidate={id:string;company:string;buyerId:string;ocid:string;title:string;url:string;split:string;expectedRelevant:boolean|null;expectedPriority:string|null;reviewer:string;rationale:string;excerpt:string};
-export type Prediction={id:string;predicted:boolean|null;elapsedMs:number;calls:number;evidenceValid?:boolean;outreachAccurate?:boolean};
+export type Prediction={id:string;predicted:boolean|null;elapsedMs:number;calls:number;evidenceValid?:boolean;outreachAccurate?:boolean;hallucinated?:boolean};
 export function checkSplit(rows:Candidate[]){
  const seen=new Set<string>();
  for(const row of rows){
@@ -29,11 +29,11 @@ export function metrics(labels:Candidate[],results:Prediction[]){
   else if(l.expectedRelevant)fn++;else tn++;
  }
  const ratio=(a:number,b:number)=>b?a/b:null;
- const quality=(key:"outreachAccurate"|"evidenceValid")=>ratio(results.filter(p=>p[key]===true).length,results.filter(p=>typeof p[key]==="boolean").length);
+ const quality=(key:"outreachAccurate"|"evidenceValid"|"hallucinated")=>ratio(results.filter(p=>p[key]===true).length,results.filter(p=>typeof p[key]==="boolean").length);
  const n=labels.length;
  return {n,tp,tn,fp,fn,abstain,accuracy:(tp+tn)/n,precision:ratio(tp,tp+fp),recall:ratio(tp,tp+fn),
  f1:ratio(2*tp,2*tp+fp+fn),falsePositiveRate:ratio(fp,fp+tn),falseNegativeRate:ratio(fn,fn+tp),
  abstentionRate:abstain/n,duplicateRate:(results.length-n)/results.length,evidenceValidity:quality("evidenceValid"),
- outreachFactualAccuracy:quality("outreachAccurate"),calls:results.reduce((n,p)=>n+p.calls,0),
+ hallucinationRate:quality("hallucinated"),outreachFactualAccuracy:quality("outreachAccurate"),calls:results.reduce((n,p)=>n+p.calls,0),
  meanMs:results.reduce((n,p)=>n+p.elapsedMs,0)/results.length,errors};
 }
