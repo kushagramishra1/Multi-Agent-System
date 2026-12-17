@@ -66,8 +66,33 @@ begin
  raise exception 'Stale version accepted';
  exception when raise_exception then if sqlerrm<>'Choose an approved version' then raise;end if;end;
  select id into strict d from public.outreach_drafts where lead_id=l and not superseded;
+ reset role;
+ insert into public.workspace_members(workspace_id,user_id,role)
+ values(w,'00000000-0000-4000-8000-000000000002','member');
+ set local role authenticated;
+ perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+ if not exists(select from public.leads where id=l) then raise exception 'Shared lead unavailable';end if;
+ if public.is_founder(w) or public.approve_draft(d) then raise exception 'Member approved';end if;
+ perform public.record_event(w,l,'Note','Team member reviewed source');
+ reset role;
+ delete from public.workspace_members where workspace_id=w and user_id='00000000-0000-4000-8000-000000000002';
+ set local role authenticated;
+ if exists(select from public.leads where id=l) then raise exception 'Revocation failed';end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
  if not public.approve_draft(d) then raise exception 'Edited draft approval failed';end if;
+ if exists(select from public.activity where lead_id=l and kind='Sent') then raise exception 'Approval recorded delivery';end if;
  perform public.record_event(w,l,'Sent','Manual send after approval',null,null,d);
+ perform public.record_event(w,l,'Follow-up','Review reply',current_date+3);
+ perform public.record_event(w,l,'Completed','Checked follow-up');
+ perform public.record_event(w,l,'Positive reply','Test reply');
+ perform public.record_event(w,l,'Meeting','Test meeting',current_date+5);
+ perform public.record_event(w,l,'Proposal','Reviewed scope');
+ perform public.record_event(w,l,'Negotiation','Review terms');
+ perform public.record_event(w,l,'Won','Fixture only');
+ perform public.record_event(w,l,'Revenue','Fixture receipt',null,100);
+ if (select status from public.leads where id=l)<>'won' or
+   (select sum(amount) from public.activity where lead_id=l and kind='Revenue') is distinct from 100::numeric
+ then raise exception 'CRM reconciliation failed';end if;
  perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
  if exists(select from public.claim_evidence) or exists(select from public.lead_feedback) or exists(select from public.qualification_history) then raise exception 'Isolation';end if;
 end $$;

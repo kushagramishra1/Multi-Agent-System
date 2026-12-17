@@ -1,3 +1,5 @@
+[Production sign-in on desktop](screenshots/production-signin-1440.png) · [Production sign-in on mobile](screenshots/production-signin-390.png)
+
 [Mocked desktop walkthrough](screenshots/fixture-desktop.png) · [Mocked mobile walkthrough](screenshots/fixture-mobile.png)
 
 # Six-minute founder walkthrough
