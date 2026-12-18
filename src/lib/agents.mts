@@ -1,7 +1,7 @@
 import {
   contactInstructions,
   contactPages,
-  publicContact,
+  rankedContacts,
 } from "./contacts.mts";
 import { services, serviceDetails } from "./services.ts";
 import {
@@ -13,9 +13,10 @@ import { sourceKey, validDraft } from "./evidence.mts";
 import { corroboration, assess, normalize,rankSource, matchesRequest, closingDate } from "./signals.mts";
 import { buildDiscoverySearch } from "./discovery-query.mts";
 
-export type Source = { title: string; url: string; snippet: string; pageAge?:string|null };
+export type Source = { title: string; url: string; snippet: string; pageAge?:string|null; provider?:string };
 export type Tools = {
   version?:Version;
+  checkDomain?:(domain:string)=>Promise<string>;
   search: (
     search: import("./providers.mts").SearchInput,
     market: string,
@@ -225,7 +226,14 @@ export async function researchCompany(
     technology: verifiedText(response.technology, 450),
     hiring: verifiedText(response.hiring, 450),
     announcements: verifiedText(response.announcements, 450),
-    ...publicContact(company, pages, response),
+    ...await rankedContacts(company, pages, response,tools.checkDomain),
+    provider:source.provider??"Unknown",
+    sourceType:/request for proposals?|\brfp\b/i.test(source.title)?"Public RFP":
+      /tender/i.test(source.title)?"Public tender":
+      /procurement|find-tender|eprocure/i.test(new URL(source.url).hostname)?"Procurement portal":
+      /partner/i.test(source.title)?"Partnership listing":/directory/i.test(source.title)?"Business directory":
+      /press release|announce/i.test(source.title)?"Public announcement":
+      /(?:^|\s)(?:official website|company website)\b/i.test(source.title)?"Company website":"Unclassified",
     contactSearch,
     project,
     budget,
@@ -278,6 +286,7 @@ export async function qualifyOpportunity(
           email: undefined,
           phone: undefined,
           contactEvidence: undefined,
+          contactCandidates: undefined,
         },
         excerpts: excerpts.map(({text}, id) => ({ id, text })),
       },

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import {Mailbox} from "./mailbox";
 import { getSupabaseClient } from "@/lib/supabase";
 import { type Contact, displayContact } from "@/lib/contacts.mts";
 import { sourceKey } from "@/lib/evidence.mts";
@@ -39,6 +40,8 @@ type Props = {
   workspace: string;
   user: string;
   owner: boolean;
+  founder:boolean;
+  checkSource:(lead:string)=>Promise<string>;
   availableProviders:string[];
   leads: Lead[];
   drafts: { approved_contact?:string|null; revision?:number;superseded?:boolean; id: string; subject: string; lead_id: string; status: string }[];
@@ -84,6 +87,8 @@ export function Operations({
   workspace,
   user,
   owner,
+  founder,
+  checkSource,
   availableProviders,
   leads,
   drafts,
@@ -162,6 +167,24 @@ export function Operations({
       setBusy(false);
     }
   }
+  const attempted=useState(()=>new Set<string>())[0];
+  useEffect(()=>{
+    if(!founder||view!=="followups")return;
+    async function prepare(){
+      const due=dailyReport(new Date().toISOString().slice(0,10),leads,events).due;
+      for(const reminder of due.slice(0,5)){
+        const target=reminder.lead_id;
+        if(!target||attempted.has(target+reminder.created_at)||!leads.some(l=>l.id===target&&l.status==="contacted"))continue;
+        attempted.add(target+reminder.created_at);
+        const issue=await checkSource(target);
+        if(issue){setMessage(issue);continue}
+        const result=await db.rpc("prepare_due",{w:workspace,target});
+        if(result.error)setMessage("Review contact, permissions and evidence before following up.");
+        if(result.data===1){setMessage("Follow-up prepared for founder approval.");refresh()}
+      }
+    }
+    void prepare();
+  },[attempted,checkSource,db,events,founder,leads,refresh,view,workspace]);
   const config = {
     workspace_id: workspace,
     user_id: user,
@@ -176,9 +199,10 @@ export function Operations({
           activity ? "modal operations crm-activity" : "panel operations"
         }
         hidden={
-          !activity && !["discovery", "sources", "reports"].includes(view)
+          !activity && !["discovery", "sources", "reports","followups"].includes(view)
         }
       >
+        {!activity&&view==="followups"&&<p>Due reminders use CRM history. Check replies before approving any draft.</p>}
         {activity && (
           <button
             type="button"
@@ -265,6 +289,7 @@ export function Operations({
                     ))}
                   </select>
                 </label>
+                {founder&&lead&&<Mailbox key={lead.id} workspace={workspace} lead={lead.id} email={details.verified?details.email:undefined}/>}
                 {intel && Object.keys(intel).length > 0 && (
                   <article>
                     <b>Agent findings · verify against sources</b>
@@ -292,6 +317,29 @@ export function Operations({
                     ))}
                   </article>
                 )}
+                {owner&&lead&&intel?.pages?.length&&!history.some(e=>e.kind==="Company identity")?
+                  <details><summary>Confirm company identity</summary>
+                   <form onSubmit={e=>{
+                    e.preventDefault();
+                    const form=new FormData(e.currentTarget);
+                    void execute(async()=>{
+                      const {error}=await db.rpc("link_company",{l:lead.id,existing_lead:form.get("existing")||null,source:form.get("source")});
+                      if(error)throw Error(error.message);
+                      refresh();return "Company identity linked. Opportunities remain separate.";
+                    });
+                   }}>
+                    <label className="field">Official page naming this business
+                     <select name="source">{intel.pages.map(p=><option key={p.url}>{p.url}</option>)}</select>
+                    </label>
+                    <label className="field">Same legal entity
+                     <select name="existing"><option value="">Use exact name and domain or create a new record</option>
+                      {leads.filter(l=>events.some(e=>e.lead_id===l.id&&e.kind==="Company identity")).map(l=><option key={l.id} value={l.id}>{l.company_name} · {l.source_url}</option>)}
+                     </select>
+                    </label>
+                    <label><input type="checkbox" required/> I verified the legal entity and domain. Subsidiaries remain separate.</label>
+                    <button type="submit" disabled={busy}>Confirm identity</button>
+                   </form>
+                  </details>:null}
                 <form
                   key={lead?.id + "-" + kind}
                   onSubmit={(e) => {
@@ -299,15 +347,19 @@ export function Operations({
                     const form = e.currentTarget;
                     const data = new FormData(form);
                     void execute(async () => {
+                      if(kind==="Sent"&&lead){
+                        const issue=await checkSource(lead.id);
+                        if(issue)throw Error(issue);
+                      }
                       const { error } = await db.rpc("record_event", {
                         w: workspace,
-                        l: kind === "Expense" ? null : lead?.id,
+                        l: kind === "Expense" && !data.has("allocate") ? null : lead?.id,
                         k: kind,
                         note: [...data.entries()]
                           .filter(
                             ([key, value]) =>
                               value &&
-                              !["date", "amount", "draft"].includes(key),
+                              !["date", "amount", "draft","allocate"].includes(key),
                           )
                           .map(([key, value]) =>
                             key === "note" ? value : key + " - " + value,
@@ -407,6 +459,7 @@ export function Operations({
                       </select>
                     </label>
                   )}
+                  {kind==="Expense"&&lead&&<label><input type="checkbox" name="allocate"/> Attribute this expense only to {lead.company_name}</label>}
                   {kind==="Expense" && <label className="field">Provider
                     <select name="Provider"><option value="">Other expense</option>
                     {providerNames.map(p=><option key={p}>{p}</option>)}</select>

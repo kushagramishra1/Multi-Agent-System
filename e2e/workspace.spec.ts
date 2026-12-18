@@ -1,6 +1,6 @@
 import {test,expect} from "@playwright/test";
 test("anonymous requests cannot consume quota",async({request})=>{
- for(const route of ["filters","agents","discover","outreach"]){
+ for(const route of ["filters","agents","discover","outreach","mail","recheck"]){
   expect((await request.post("/api/"+route,{data:{}})).status()).toBe(401);
  }
  expect((await request.get("/api/agents")).status()).toBe(401);

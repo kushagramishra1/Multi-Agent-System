@@ -1,10 +1,11 @@
 import {
   contactInstructions,
   contactPages,
-  publicContact,
+  rankedContacts,
   hasRoute,
 } from "@/lib/contacts.mts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { checkDomain } from "@/lib/domain-check.mts";
 import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
 import {
   type Source,
@@ -86,6 +87,7 @@ async function run(job: Job, db?: SupabaseClient) {
   };
   try {
     const tools: Tools = {
+      checkDomain,
       version:process.env.QUALIFICATION_VERSION==="v1"?"v1":"v2",
       log: async (message) => {
         stage = message.split(" ")[0];
@@ -136,6 +138,7 @@ export async function POST(request: Request) {
         throw new ProviderError(limit.status, (await limit.json()).error);
     }
     const tools: Tools = {
+      checkDomain,
         version:process.env.QUALIFICATION_VERSION==="v1"?"v1":"v2",
       log: async () => {},
       ...sessionProviders(auth.userId + ":" + lead.workspace_id, quota),
@@ -170,10 +173,11 @@ export async function POST(request: Request) {
           "Return a JSON object. " + contactInstructions,
           { company, pages },
         );
-        const info = publicContact(
+        const info = await rankedContacts(
           company,
           pages,
           (response ?? {}) as Record<string, unknown>,
+          checkDomain,
         );
         if (!hasRoute(info))
           return Response.json({
@@ -187,7 +191,7 @@ export async function POST(request: Request) {
         };
         const { data, error } = await db
           .from("leads")
-          .update({ intelligence, updated_at: new Date().toISOString() })
+          .update({ intelligence,review_reason:"Contact evidence refreshed "+new Date().toISOString(),verified_until:null, updated_at: new Date().toISOString() })
           .eq("id", body.leadId)
           .eq("workspace_id", lead.workspace_id)
           .eq("updated_at", lead.updated_at)

@@ -346,7 +346,7 @@ export function Crm({
         !events.some(
           (c) =>
             c.lead_id === e.lead_id &&
-            ["Completed", "Won", "Lost"].includes(c.kind) &&
+            ["Completed","Reply","Positive reply","Contact rejected","Meeting","Won","Lost","Mailbox hold"].includes(c.kind) &&
             c.created_at > e.created_at,
         ),
     )

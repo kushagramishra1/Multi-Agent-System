@@ -229,6 +229,7 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
       const pages=await searchWeb(q,market,p,!!permitted && !!q.discovery);
       const discovery=q.discovery;
       if(!discovery)return pages;
+      for(const page of pages)Object.assign(page,{provider:p});
       // Directory-only responses are a miss so the secondary provider gets a chance.
       return pages.filter(page=>{
         const check=assess(page,discovery.service,market);

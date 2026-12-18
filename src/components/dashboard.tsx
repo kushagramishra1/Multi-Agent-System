@@ -76,6 +76,15 @@ const recoveryLink = typeof window !== "undefined" &&
 const recoveryKey = "kryntel.passwordRecovery";
 const supabase = getSupabaseClient();
 
+async function checkSource(lead:string){
+  try{
+    const session=(await supabase!.auth.getSession()).data.session;
+    const response=await fetch("/api/recheck",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session!.access_token},body:JSON.stringify({lead})});
+    if(response.ok)return "";
+    return (await response.json()).error||"Recheck failed";
+  }catch{return "Could not recheck public evidence"}
+}
+
 function messageFrom(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
@@ -453,6 +462,10 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
     const changeStage=["qualified","under_research","discovered"].includes(qualifyingLead.status)?{status:stage as LeadStatus}:{};
     setSavingQualification(true);
     setQualificationError("");
+    if(until){
+      const issue=await checkSource(qualifyingLead.id);
+      if(issue){setSavingQualification(false);setQualificationError(issue);return}
+    }
     const { data: reviewed, error } = await supabase
       .from("leads")
       .update({
@@ -536,6 +549,8 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
     if (!window.confirm("As founder, approve this exact draft for the verified contact? Check sources, permission, tax, eligibility and contract terms personally. Nothing will be sent.")) return;
     setReviewing(true);
     setDataError("");
+    const issue=await checkSource(draft.lead_id);
+    if(issue){setReviewing(false);setDataError(issue);return}
     const { data, error } = await supabase.rpc("approve_draft", { draft_id: draft.id });
     setReviewing(false);
     if (error || data !== true) {
@@ -613,7 +628,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
-          {workspaceId && userId && <Operations availableProviders={providers.available} view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
+          {workspaceId && userId && <Operations checkSource={checkSource} founder={founder} availableProviders={providers.available} view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
 
           {view === "outreach" && (
             <section className="panel pipeline-panel">

@@ -33,6 +33,14 @@ export function ContactDetails({ info, event }: Props) {
         <span>{[person, role].filter(Boolean).join(" · ")}</span>
       )}
       {email && <span>{email}</span>}
+      {!rejected && !!info?.contactCandidates?.length && <details>
+        <summary>Ranked public candidates ({info.contactCandidates.length})</summary>
+        {info.contactCandidates.map((c,index)=><p key={index}>
+          {c.person} {c.role} {c.email||c.phone||"Contact page"} · {c.supported?"Name and role quoted together":"Identity needs review"}
+          {c.email && " · "+(c.aligned?"Source domain matches":"Domain association unconfirmed")+" · "+c.mx+" · Mailbox ownership unconfirmed"}
+          {sourceKey(c.contactSource)&&<a href={c.contactSource} target="_blank" rel="noreferrer"> Review source</a>}
+        </p>)}
+      </details>}
       {phone && <span>{phone}</span>}
       {contactPage && sourceKey(contactPage) && (
         <a href={contactPage} target="_blank" rel="noreferrer">

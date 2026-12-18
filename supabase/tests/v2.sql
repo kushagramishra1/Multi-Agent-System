@@ -1,4 +1,5 @@
 begin;
+insert into kryntel_private.worker values(sha256(convert_to('check-fixture','UTF8')));
 insert into auth.users(id,email,email_confirmed_at) values
  ('00000000-0000-4000-8000-000000000001','owner@example.invalid',now()),
  ('00000000-0000-4000-8000-000000000002','other@example.invalid',now());
@@ -32,6 +33,8 @@ begin
    (select jsonb_object_agg(value->>'criterion',jsonb_build_object('decision','Approve','reason','Reviewed test excerpt'))::text from jsonb_array_elements(r)));
  update public.leads set intelligence=info,score_reasons=jsonb_set(r,'{2,rating}','1'),lead_score=80,
    verified_until=current_date,review_reason='Testing weak buying intent' where id=l;
+ perform public.link_company(l,null,'https://example.invalid/');
+ if not exists(select from public.company_links where lead_id=l) then raise exception 'Company link missing';end if;
  begin
  insert into public.outreach_drafts(workspace_id,lead_id,subject,body) values(w,l,'Weak intent','test');
  raise exception 'Weak buying intent passed';
@@ -41,6 +44,7 @@ begin
  insert into public.outreach_drafts(workspace_id,lead_id,subject,body) values(w,l,'Unverified','test');
  raise exception 'Unverified buyer passed';
  exception when raise_exception then if sqlerrm not like 'Outreach requires%' then raise;end if;end;
+ perform public.record_check('check-fixture',l,(select revision from public.leads where id=l),'Current excerpt','{}');
  update public.leads set status='qualified',verified_until=current_date,review_reason='Checked buyer and scope' where id=l;
  select id into strict d from public.outreach_drafts where lead_id=l and status='draft' and strpos(body,q)>0;
  begin
@@ -82,6 +86,24 @@ begin
  if not public.approve_draft(d) then raise exception 'Edited draft approval failed';end if;
  if exists(select from public.activity where lead_id=l and kind='Sent') then raise exception 'Approval recorded delivery';end if;
  perform public.record_event(w,l,'Sent','Manual send after approval',null,null,d);
+ if not exists(select from public.activity where lead_id=l and kind='Follow-up' and due=current_date+5)
+ or public.prepare_due(w,l)<>0 then raise exception 'Reminder scheduling failed';end if;
+ begin
+  reset role;
+  update public.activity set due=current_date where lead_id=l and kind='Follow-up';
+  set local role authenticated;
+  if public.prepare_due(w,l)<>1 or public.prepare_due(w,l)<>0 then raise exception 'Follow-up not idempotent';end if;
+  if not exists(select from public.outreach_drafts where lead_id=l and status='draft' and not superseded and subject like 'Following up%')
+   then raise exception 'Missing follow-up';end if;
+  raise sqlstate 'P0101';
+ exception when sqlstate 'P0101' then null;end;
+ insert into public.mail_connections(workspace_id,lead_id,sealed) values(w,l,'ciphertext fixture');
+ insert into public.mail_events(workspace_id,lead_id,message_id,thread_id,happened_at,suggestion)
+ values(w,l,'m','t',now(),'Do not contact');
+ if public.communication_clear(l,false) then raise exception 'Mailbox hold ignored';end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+ if exists(select from public.mail_connections) or exists(select from public.mail_events) then raise exception 'Mailbox leaked';end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
  perform public.record_event(w,l,'Follow-up','Review reply',current_date+3);
  perform public.record_event(w,l,'Completed','Checked follow-up');
  perform public.record_event(w,l,'Positive reply','Test reply');
