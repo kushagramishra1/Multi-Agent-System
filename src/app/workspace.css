@@ -260,25 +260,20 @@
   font-weight: 650;
 }
 .crm-shell .field,
-.crm-shell .section-heading p,
-.lead-row .lead-content p {
+.crm-shell .section-heading p {
   font-size: 13px;
   color: var(--muted);
 }
-.crm-shell .field :is(input, select),
-.crm-shell .status-select {
+.crm-shell .field :is(input, select) {
   color: var(--ink);
   border-color: var(--line);
   font-size: 13px;
 }
-.crm-shell .provider-badge,
-.crm-shell .section-icon,
-.crm-shell .lead-avatar,
-.crm-shell .agent-progress span {
+.crm-shell .section-icon {
   background: var(--tint);
   color: var(--accent);
 }
-.crm-shell :is(.service-chip, .source-link, .view-all, .score-edit-label) {
+.crm-shell .source-link {
   color: var(--accent);
 }
 .crm-shell .ops-grid.search-segments {
@@ -806,9 +801,6 @@ body {
 }
 .crm-link {
   color: var(--accent);
-}
-.crm-shell .lead-controls {
-  flex-wrap: wrap;
 }
 .crm-empty {
   padding: 44px 16px 54px;

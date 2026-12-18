@@ -1,8 +1,4 @@
-> **December release candidate.** Start with [Release readiness](docs/FINAL_RELEASE_READINESS.md), [manual setup and founder assignment](docs/MANUAL_ACTIONS.md), [deployment order](docs/PRODUCTION_DEPLOYMENT_GUIDE.md) and [acceptance matrix](docs/REQUIREMENT_TRACEABILITY_MATRIX.md). The new migration pauses prior schedules and requires a designated founder before outreach. Historical notes below describe earlier milestones.
-
 # Kryntel Growth Desk 2.0
-
-Release candidate. Weighted V2 is the default. See the [buyer verification report](docs/BUYER_VERIFICATION.md) for limits. See [architecture](docs/ARCHITECTURE.md), [setup](docs/MANUAL_SETUP.md), [migration](docs/DATABASE_MIGRATION_GUIDE.md), [evaluation](docs/ACCURACY_REPORT.md), [security](docs/SECURITY_REPORT.md), [testing](docs/SANITY_TEST_REPORT.md), [audit](docs/BASELINE_AUDIT.md) and [deployment](docs/DEPLOYMENT_GUIDE.md).
 
 Kryntel.ai searches public sources, researches prospective buyers, scores opportunities and prepares outreach for founder approval.
 
@@ -14,7 +10,12 @@ Kryntel.ai searches public sources, researches prospective buyers, scores opport
 4. Owners verify the buyer, active demand and dates, then save an evidenced qualification with a reason. Drafting requires 60+ overall and at least 2 each for fit, requirement, buying signals and delivery. Each new draft supersedes previous versions. Only the designated founder approves the exact revision and verified channel. Sending remains manual.
 5. Use **Activity & history** on a company for follow-ups, meetings, proposals and outcomes. See [Operations](OPERATIONS.md) for scheduling, limits, approval and reporting.
 
-See [milestone review](MILESTONE.md) for scope, costs, verification and remaining acceptance work.
+## Project guides
+
+- [Architecture](docs/ARCHITECTURE.md) and [buyer verification](docs/BUYER_VERIFICATION.md)
+- [Setup](docs/MANUAL_SETUP.md), [database migrations](docs/DATABASE_MIGRATION_GUIDE.md) and [founder assignment](docs/MANUAL_ACTIONS.md)
+- [Security](docs/SECURITY_REPORT.md), [testing](docs/SANITY_TEST_REPORT.md), [evaluation](docs/ACCURACY_REPORT.md) and [costs](docs/OPERATING_COST_BREAKDOWN.md)
+- [Release readiness](docs/FINAL_RELEASE_READINESS.md), [acceptance matrix](docs/REQUIREMENT_TRACEABILITY_MATRIX.md) and [deployment and recovery](docs/PRODUCTION_DEPLOYMENT_GUIDE.md)
 
 ## Local setup
 
@@ -41,9 +42,11 @@ Tavily and Gemini are primary. Exa and Groq are optional fallbacks for availabil
 | GROQ_API_KEY | Optional generation | Server only |
 | `NEXT_PUBLIC_APP_URL` | Auth redirects / deployment | Optional override for signup redirects. Defaults to the current browser origin |
 
-Supabase setup:
+See [.env.example](.env.example) for provider selection, model overrides and limits. The server uses `LOGIN_LOOKUP_KEY` for username lookup and `CRON_SECRET` for worker authorization. Use a separate Supabase project and `PREVIEW_SUPABASE_REF` for authenticated Preview tests.
 
-1. On a new project, apply all migration files in `supabase/migrations/` in filename order, ending with `20261218000000_campaign_automation.sql`. Configure the worker as described in OPERATIONS.md. On an existing project, apply only pending migrations.
+### Supabase setup
+
+1. On a new project, apply all migration files in `supabase/migrations/` in filename order. Configure the worker as described in OPERATIONS.md. On an existing project, apply only pending migrations.
 2. Configure Supabase Auth's site URL and redirect allowlist for `http://localhost:3000` and the deployed app URL.
 3. Run `npm run dev` after saving the credentials. Restart an existing server after changing environment variables. Create an account in the app. A database trigger creates a private workspace for each confirmed new user. Invite/team membership administration is not included in this MVP.
 4. Confirm the account and sign in. Workspace tables use row-level security; never disable RLS or add a service-role credential to the browser.
@@ -75,11 +78,14 @@ Test with an approved inbox. Confirm signup, try username and email password sig
 ## Quality checks
 
 ```powershell
+npm ls --depth=0
 npm run lint
 npm run typecheck
 npm run test
 npm run build
 ```
+
+The Node suite runs database migrations and rollback fixtures in PGlite. For browser checks, install Playwright Chromium, then run `npm run e2e` with the fixture settings from the GitHub Quality workflow. Use a free local port 3111. Never run the SQL fixtures on a shared or production database.
 
 ## Deployment
 
@@ -93,7 +99,7 @@ Vercel runs the app and the server routes.
 
 1. Import `kushagramishra1/Multi-Agent-System` into Vercel and keep the detected Next.js framework and repository-root settings.
 2. Add the environment variables listed above in the Vercel project settings. Do not upload `.env.local`. Leave `NEXT_PUBLIC_APP_URL` unset to use the browser origin, or set it to the final production URL.
-3. Review [release checks](MILESTONE.md) and apply pending migrations to the production Supabase project before releasing the routes. Set Supabase Auth's site URL and redirect allowlist to include the Vercel production URL.
+3. Review [release checks](docs/FINAL_RELEASE_READINESS.md) and apply pending migrations to the production Supabase project before releasing the routes. Set Supabase Auth's site URL and redirect allowlist to include the Vercel production URL.
 4. Deploy and verify sign-in, tenant isolation, source links, record writes, API error paths, and that outreach remains draft-only. Redeploy after changing environment variables.
 
 After deployment, use the Vercel URL as the live app URL; the GitHub Pages URL will remain unavailable unless a separate static site is intentionally configured.

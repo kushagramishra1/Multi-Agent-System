@@ -1,3 +1,5 @@
+const reportProviders = ["Tavily", "Exa", "Gemini", "Groq"] as const;
+
 type Lead = {
   id: string;
   status?: string;
@@ -99,7 +101,7 @@ export function dailyReport(day: string, leads: Lead[], events: Entry[]) {
     ...(performance.length?performance:["No scheduled research recorded"]),
     "",
     "Discovery provider responses (interactive and scheduled)",
-    ...["Tavily","Exa","Gemini","Groq"].map(name=>{
+    ...reportProviders.map(name=>{
       const rows=attempts.filter(r=>r?.name===name);
       return name+" · completed "+rows.filter(r=>r.status===200).length+
         " · errors "+rows.filter(r=>r.status!==200).length+" · rate limits "+rows.filter(r=>r.status===429).length+
@@ -107,7 +109,7 @@ export function dailyReport(day: string, leads: Lead[], events: Entry[]) {
     }),
     "",
     "Scheduled attempts and recorded workspace provider expenses (INR)",
-    ...["Tavily","Exa","Gemini","Groq"].map(provider=>{
+    ...reportProviders.map(provider=>{
       const charges=today.filter(e=>e.kind==="Expense"&&e.detail.startsWith("Provider - "+provider+" | "));
       const attempts=today.filter(e=>e.kind==="Provider attempt"&&e.detail===provider).length;
       return provider+" \u00b7 attempts "+attempts+" \u00b7 cost "+(charges.length?
