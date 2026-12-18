@@ -172,5 +172,10 @@ begin
  perform public.campaign_worker('test-fixture','quota',cid,t,'{"provider":"Tavily"}');
  raise exception 'Paused campaign accepted';
  exception when insufficient_privilege then null;end;
+ set local role authenticated;
+ update public.campaigns set enabled=true where id=cid;
+ if not exists(select from public.campaigns where id=cid and enabled and state='queued'
+   and checkpoint is null and attempts=2 and last_run=t)
+ then raise exception 'Resume must clear pause text and preserve run history';end if;
 end $$;
 rollback;

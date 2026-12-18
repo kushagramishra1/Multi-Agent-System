@@ -243,7 +243,9 @@ export function Operations({
                   <strong>{c.market} &middot; {c.service}</strong> &middot; {c.query}
                   <p>{c.enabled?"Active":"Paused"} &middot; {c.providers?.join(", ")||"Choose providers above"} &middot; Last started {c.last_run?new Date(c.last_run).toLocaleString():"Never"}</p>
                   <p>State · {c.state} · Attempts {c.attempts} · Last success {c.last_success?new Date(c.last_success).toLocaleString():"None"}</p>
-                  {c.checkpoint && <p>{c.checkpoint}</p>}
+                  {c.enabled && c.state==="queued" ? (
+                    <p>Waiting for the next daily run (08:30–09:29 IST).</p>
+                  ) : c.checkpoint && <p>{c.checkpoint}</p>}
                   {c.enabled && (c.state==="failed"||c.state==="running") && c.attempts<3 &&
                     <button className="button button-outline" disabled={busy} onClick={()=>execute(async()=>{
                       const {error}=await db.rpc("retry_campaign",{target:c.id});
@@ -257,7 +259,7 @@ export function Operations({
                       if(error) throw Error(error.message);
                       setCampaigns(rows=>rows.map(row=>row.id===c.id?data:row));
                       setAllowed([]);
-                      return c.enabled?"Search paused.":"Search resumed with selected providers.";
+                      return c.enabled?"Search paused.":"Search resumed with selected providers. It will run on the daily schedule.";
                     })}>{c.enabled?"Pause search":"Resume with selected providers"}</button>
                 </article>)}
               </div>

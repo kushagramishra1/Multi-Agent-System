@@ -19,7 +19,9 @@ for(const width of [390,1440]){
   await page.route("**/rest/v1/campaigns*",r=>{
     if(r.request().method()==="GET")return r.fulfill({json:campaign?[campaign]:[]});
     const body=r.request().postDataJSON();
-    campaign={...campaign,...body,id:user.id,state:body.enabled?"queued":"paused",attempts:0};
+    // Simulate the older database that retained the last checkpoint on resume.
+    campaign={...campaign,...body,id:user.id,state:body.enabled?"queued":"paused",attempts:0,
+      checkpoint:body.enabled?campaign?.checkpoint:"Paused by owner"};
     return r.fulfill({json:campaign});
   });
   await page.route("**/api/filters",r=>r.fulfill({json:{country:"India",industry:"Technology",companyType:"Startup",service:"AI and machine learning",buyingIntent:"Outsourcing",maxResults:8}}));
@@ -49,6 +51,13 @@ for(const width of [390,1440]){
   await page.getByRole("button",{name:"Pause search"}).click();
   await expect(page.getByRole("button",{name:"Resume with selected providers"})).toBeDisabled();
   expect(campaign).toMatchObject({enabled:false,providers:["Tavily","Gemini"],market:"India"});
+  await expect(page.getByText("Paused by owner",{exact:true})).toBeVisible();
+  await page.getByRole("checkbox",{name:"Tavily"}).check();
+  await page.getByRole("checkbox",{name:"Gemini"}).check();
+  await page.getByRole("button",{name:"Resume with selected providers"}).click();
+  await expect(page.getByText(/Waiting for the next daily run/)).toBeVisible();
+  await expect(page.getByText("Paused by owner",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Pause search"})).toBeEnabled();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
   await page.screenshot({path:"test-results/search-"+width+".png",fullPage:true,animations:"disabled",style:"nextjs-portal{display:none!important}"});
