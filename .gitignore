@@ -14,6 +14,8 @@
 /coverage
 /test-results
 /playwright-report
+/blob-report
+/playwright/.cache
 /.benchmark
 
 # next.js
@@ -28,10 +30,20 @@
 *.pem
 
 # debug
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+
+# Local editor state and temporary files
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.tmp
+*~
+Thumbs.db
+*.local.bak
 
 # env files (can opt-in for committing if needed)
 .env*

@@ -4,3 +4,17 @@
 benchmark/
 test-results/
 playwright-report/
+.next/
+.next-backup-*/
+coverage/
+blob-report/
+playwright/.cache/
+*.tsbuildinfo
+*.log
+*.log.*
+*.tmp
+*.swp
+*.local.bak
+*~
+.DS_Store
+Thumbs.db

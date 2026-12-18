@@ -18,3 +18,13 @@ No provider dashboard, token, credit, SMTP, storage, egress or invoice reconcili
 No subscriptions enabled or charges verified. Actual total and estimated monetary total are unknown. A key, response or application counter cannot prove zero billing. The application reserves attempts before calls, caps a user at 15 attempts per provider per UTC day and shared totals at 30 per search provider and 50 per model provider. Per-run default is 17 attempts. Limits apply independently to offline scripts. A cache hit does not consume a new reservation. Failed calls may still consume credits.
 
 Reconcile the UTC day, account, model, tokens and search tier with the console. Record provider, receipt and INR charge in Activity → Expense. Record other infrastructure separately. Convert any foreign invoice outside the application and retain rate, currency and date in the note. Do not sum estimated and billed costs. No provider dashboard reconciliation, token spend estimate or billing guarantee has been established.
+
+
+For a privileged, read-only daily reconciliation, aggregate the internal attempt counters.
+
+```sql
+select usage_day, provider, sum(attempts) as attempts
+from public.provider_usage
+group by usage_day, provider
+order by usage_day desc, provider;
+```
