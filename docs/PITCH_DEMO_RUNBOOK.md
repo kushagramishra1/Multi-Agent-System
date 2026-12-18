@@ -1,3 +1,7 @@
+# Technical walkthrough only, 18 December
+
+Use the existing timed sequence below. At minute three expand ranked contacts, explain same-page role evidence and why MX cannot prove ownership. At minute four show a blocked approval if no eligible verified buyer exists. At minute five open Reports and explain the opportunity and sent denominators. Show the frozen audit, zero independent labels and the usage snapshot. A 70% claim would be unsupported. The local replay command is `node scripts/pitch-replay.mjs`. Keep its cached notice banner visible. Neither of the two required complete signed-in rehearsals is signed off. Record elapsed time, deployment, presenter, failed steps and recovery for each rehearsal before a live pitch.
+
 [Production sign-in on desktop](screenshots/production-signin-1440.png) · [Production sign-in on mobile](screenshots/production-signin-390.png)
 
 [Mocked desktop walkthrough](screenshots/fixture-desktop.png) · [Mocked mobile walkthrough](screenshots/fixture-mobile.png)

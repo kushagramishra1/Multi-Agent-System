@@ -97,6 +97,20 @@ $$;
 revoke all on function public.communication_clear from public,anon;
 grant execute on function public.communication_clear to authenticated;
 
+create function public.can_open_draft(target uuid,recipient uuid) returns boolean
+language sql stable security definer set search_path='' as $$
+ select exists(select from public.outreach_drafts d join public.leads p on p.id=d.lead_id and p.workspace_id=d.workspace_id
+ join kryntel_private.founders f on f.workspace_id=d.workspace_id and f.user_id=d.approved_by
+ join public.workspace_members m on m.workspace_id=f.workspace_id and m.user_id=f.user_id and m.role='owner'
+ where d.id=target and d.status='approved' and d.approved_contact=recipient and not d.superseded
+ and d.revision=p.revision and public.communication_clear(p.id,false)
+ and recipient=(select id from public.activity where lead_id=p.id and kind in ('Contact verified','Contact rejected')
+ order by created_at desc,id limit 1)
+ and not exists(select from public.activity where draft_id=d.id and kind='Sent'))
+$$;
+revoke all on function public.can_open_draft from public,anon;
+grant execute on function public.can_open_draft to authenticated;
+
 create function public.guard_communication() returns trigger language plpgsql set search_path='' as $$
 begin
  if not public.communication_clear(new.lead_id,false) then raise exception 'Outreach requires fresh evidence and cleared replies'; end if;

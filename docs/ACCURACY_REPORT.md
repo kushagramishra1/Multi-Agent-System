@@ -1,3 +1,9 @@
+# 18 December 2026 update
+
+The versioned audit passed for 100 distinct UK notices. 45 have a recorded deadline before 18 December. This is a date comparison only. Seven development examples have model ratings. Zero rows have independent labels. [Frozen comparison](SCORING_MODEL_COMPARISON.md) and [error register](ERROR_ANALYSIS.md) supersede prior evaluation instructions. No target metric is established.
+
+Give the reviewer **only** [independent-review.csv](../benchmark/independent-review.csv) and the labeling instructions in [Manual actions](MANUAL_ACTIONS.md). Keep the original evidence unchanged. Add a separate version with Indian, international non-procurement, outsourcing, partnership, indirect signal and commercial negative cases before making broad claims. No live search result is ground truth.
+
 # Independent audit · 17 December 2026
 
 The [row-level audit](../benchmark/evidence-audit.csv) covers 100 cached UK procurement records. All 100 had excerpts and correctly formed issuer URL paths. The normalized split test found no duplicate IDs, titles, buyer names, procurement IDs or URLs. 45 deadlines precede the review date, 54 excerpts lack a literal full buyer name and 16 contain possible restriction language. Literal checks cannot confirm identity, URL availability or vendor intent. No record was independently adjudicated. The remaining 55 are not necessarily active.

@@ -637,16 +637,24 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                 const linkedLead = leads.find((lead) => lead.id === draft.lead_id);
                 const verification=events.find(row=>row.lead_id===draft.lead_id && row.kind.startsWith("Contact "));
                 const recipient=displayContact(linkedLead?.intelligence,verification);
-                const eligible=linkedLead && !draft.superseded && draft.revision===linkedLead.revision && ready(linkedLead) && outreachReady(linkedLead.research_facts,linkedLead.lead_score,linkedLead.score_reasons) && !["won","lost"].includes(linkedLead.status);
+                const hold=events.some(row=>row.lead_id===draft.lead_id&&row.kind==="Mailbox hold");
+                const eligible=!hold && linkedLead && !draft.superseded && draft.revision===linkedLead.revision && ready(linkedLead) && outreachReady(linkedLead.research_facts,linkedLead.lead_score,linkedLead.score_reasons) && !["won","lost"].includes(linkedLead.status);
                 return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<><ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
                   {eligible && draft.status === "approved" && <div className="draft-actions">
                     {recipient.verified && draft.approved_contact && draft.approved_contact===verification?.id ? <>
-                      {recipient.email && <a className="button button-outline" href={"mailto:"+encodeURIComponent(recipient.email).replace("%40","@")+"?subject="+encodeURIComponent(draft.subject)+"&body="+encodeURIComponent(draft.body)}>Open in email app</a>}
+                      {recipient.email && <button className="button button-outline" onClick={async()=>{
+                        if(!supabase||!recipient.email)return;
+                        const issue=await checkSource(draft.lead_id);
+                        if(issue){setDataError(issue);return}
+                        const valid=await supabase.rpc("can_open_draft",{target:draft.id,recipient:verification.id});
+                        if(valid.data!==true){setDataError("Approval or contact changed. Check activity and refresh.");return}
+                        window.location.href="mailto:"+encodeURIComponent(recipient.email).replace("%40","@")+"?subject="+encodeURIComponent(draft.subject)+"&body="+encodeURIComponent(draft.body);
+                      }}>Open in email app</button>}
                       <button className="button button-primary" onClick={()=>setActivity({id:draft.lead_id,kind:"Sent"})}>Record manual send</button>
                       <span>Use only the authorized, verified channel. Confirm commercial terms separately.</span>
                     </> : <span>Verify channel permission in Contacts and obtain fresh founder approval on a new copy.</span>}
                   </div>}
-                  {!eligible && <p>Complete research and qualification for an open opportunity to enable outreach.</p>}
+                  {!eligible && <p>{hold?"Mailbox reply pending review. Outreach blocked.":"Complete research and qualification for an open opportunity to enable outreach."}</p>}
                   {eligible && linkedLead && <div className="draft-actions">
                     <button className="button button-outline" onClick={() => {
                       setSelectedLead(linkedLead);

@@ -85,7 +85,9 @@ begin
  perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
  if not public.approve_draft(d) then raise exception 'Edited draft approval failed';end if;
  if exists(select from public.activity where lead_id=l and kind='Sent') then raise exception 'Approval recorded delivery';end if;
+ if not public.can_open_draft(d,(select approved_contact from public.outreach_drafts where id=d)) then raise exception 'Missing permission';end if;
  perform public.record_event(w,l,'Sent','Manual send after approval',null,null,d);
+ if public.can_open_draft(d,(select approved_contact from public.outreach_drafts where id=d)) then raise exception 'Repeat delivery allowed';end if;
  if not exists(select from public.activity where lead_id=l and kind='Follow-up' and due=current_date+5)
  or public.prepare_due(w,l)<>0 then raise exception 'Reminder scheduling failed';end if;
  begin

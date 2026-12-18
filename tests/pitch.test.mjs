@@ -31,7 +31,7 @@ test("public procurement channels outrank generic contacts and share DNS lookup"
  assert.equal(result.email,"bids@field.invalid");
  assert.equal(result.contactCandidates.filter(c=>c.email).length,2);
  assert.equal(calls,1);
- assert.equal(result.supported,false);
+ assert.equal(result.contactCandidates[0].supported,false);
 });
 test("require same source, active dates and unchanged buying signal",()=>{
  const page={url:"https://field.invalid/1",title:"Notice",snippet:"Agency requests software. Deadline 2030-05-05"};

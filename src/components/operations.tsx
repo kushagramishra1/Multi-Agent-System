@@ -169,7 +169,7 @@ export function Operations({
   }
   const attempted=useState(()=>new Set<string>())[0];
   useEffect(()=>{
-    if(!founder||view!=="followups")return;
+    if(!founder||view!=="followups"||activity)return;
     async function prepare(){
       const due=dailyReport(new Date().toISOString().slice(0,10),leads,events).due;
       for(const reminder of due.slice(0,5)){
@@ -184,7 +184,7 @@ export function Operations({
       }
     }
     void prepare();
-  },[attempted,checkSource,db,events,founder,leads,refresh,view,workspace]);
+  },[activity,attempted,checkSource,db,events,founder,leads,refresh,view,workspace]);
   const config = {
     workspace_id: workspace,
     user_id: user,
