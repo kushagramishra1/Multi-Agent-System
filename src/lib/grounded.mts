@@ -1,8 +1,10 @@
 import type {Tools} from "./agents.mts";
 import {sourceKey} from "./evidence.mts";
 import type {Reason} from "./qualification.mts";
-export function ready(l:{last_verified_at?:string|null;verified_by?:string|null;verified_until?:string|null;gate_reasons?:string[];status:string}){
-  return Boolean((!("last_verified_at" in l)||l.last_verified_at) && l.verified_by && l.verified_until && l.verified_until>=new Date().toISOString().slice(0,10)
+import {leadDeadline, type DeadlineLead} from "./deadlines.mts";
+export function ready(l:DeadlineLead & {last_verified_at?:string|null;verified_by?:string|null;verified_until?:string|null;gate_reasons?:string[];status:string}){
+  const cutoff=leadDeadline(l);
+  return Boolean(!cutoff.expired && !cutoff.unverified && (!("last_verified_at" in l)||l.last_verified_at) && l.verified_by && l.verified_until && l.verified_until>=new Date().toISOString().slice(0,10)
     && l.gate_reasons?.length===0&&!["won","lost"].includes(l.status));
 }
 // The model chooses the focus and invitation. Only server-defined copy and an exact reviewed quote reach a draft.

@@ -1,3 +1,4 @@
+import {submission} from "./deadlines.mts";
 import {order,searchOrder} from "./v3/order.mts";
 import { matchesSector, type Options } from "./growth.mts";
 import { providerPageSize } from "./source-budget.mts";
@@ -73,7 +74,7 @@ export function providerFailure(error: unknown) {
   return Response.json({ error: failure.message }, { status: failure.status });
 }
 
-export type SearchInput = { query: string; countryCode?: string; purpose?: "company" | "contact"; signal?: string; limit?: number; discovery?: {topic:string;service:string;sector?:Options["sector"]} };
+export type SearchInput = { query: string; countryCode?: string; purpose?: "company" | "contact"; signal?: string; limit?: number; screenDeadlines?:boolean; discovery?: {topic:string;service:string;sector?:Options["sector"]} };
 
 const objectives = {
   discovery: "Rank current buyer notices, RFPs, outsourcing and expansion announcements first. Exclude vendor pitches and directories. Extract buyer names, requirements and deadlines.",
@@ -94,7 +95,7 @@ export async function searchWeb(search: SearchInput, market: string, provider = 
     const payload = await request(provider, "https://api.tavily.com/search", { Authorization: "Bearer " + process.env.TAVILY_API_KEY!.trim() }, {
       query: search.query, topic: "general", search_depth: "basic", max_results: limit,
       ...(since ? {start_date:since.slice(0,10)} : {}),
-      include_answer: false, include_raw_content: false,
+      include_answer: false, include_raw_content: !!(search.discovery || search.screenDeadlines),
       ...(search.countryCode ? { country: market.toLowerCase() } : {}),
     });
     rows = payload?.results;
@@ -114,12 +115,22 @@ export async function searchWeb(search: SearchInput, market: string, provider = 
   const seen = new Set<string>();
   const results = [];
   for (const row of rows) {
-    const snippet = tavily ? row?.content : Array.isArray(row?.highlights)
+    let snippet = tavily ? row?.content : Array.isArray(row?.highlights)
       ? row.highlights.filter((v:unknown)=>typeof v==="string" && v.trim()).join("\n…\n").slice(0,4000)
       : row?.text;
     if (typeof row?.title !== "string" || !row.title.trim() || row.title.length > 500 ||
         typeof snippet !== "string" || !snippet.trim() || snippet.length > 4000 ||
         typeof row.url !== "string") continue;
+    // Keep only the verbatim cutoff, never the full document, in the evidence sent downstream.
+    const document=tavily?row.raw_content:row.text;
+    if((search.discovery || search.screenDeadlines) && typeof document==="string" && document!==snippet){
+      const cutoff=submission(document.slice(0,500000),market);
+      const existing=submission(row.title+" "+snippet,market);
+      if(cutoff && (!existing || cutoff.priority>existing.priority)){
+        const excerpt=cutoff.excerpt;
+        snippet=snippet.slice(0,3999-excerpt.length)+"\n"+excerpt;
+      }
+    }
     const key = sourceKey(row.url);
     if (!key || seen.has(key)) continue;
     seen.add(key);
@@ -247,7 +258,10 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
     search:(q:SearchInput,market:string)=>invoke("search",[q,market,!!permitted],async p=>{
       const pages=await searchWeb(q,market,p,!!permitted && !!q.discovery);
       const discovery=q.discovery;
-      if(!discovery)return pages;
+      if(!discovery)return q.screenDeadlines ? pages.filter(page=>{
+        const check=assess(page,"",market);
+        return !check.expired && !check.unknownCutoff;
+      }) : pages;
       // Directory-only responses are a miss so the secondary provider gets a chance.
       return pages.filter(page=>{
         if(discovery.sector && !matchesSector(page,discovery.sector))return false;

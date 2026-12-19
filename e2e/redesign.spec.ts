@@ -25,7 +25,7 @@ test("workspace navigation, company review and mobile draft search", async ({ pa
     service: ["Automation", "Software development", "AI & ML"][i % 3],
     source_title: company_name + " project brief",
     description: "Published project",
-    source_snippet: company_name + " is seeking a partner for workflow automation.",
+    source_snippet: i === 3 ? "Proposal Deadline: 05/31/2026" : company_name + " is seeking a partner for workflow automation.",
     source_url: "https://example.org/project/" + i,
     discovered_at: "2026-12-15T08:00:00Z",
     status: [
@@ -57,16 +57,14 @@ test("workspace navigation, company review and mobile draft search", async ({ pa
     detail: "Review next steps",
     due: i === 0 ? "2026-12-18" : null,
   }));
-  const drafts = leads
-    .slice(0, 2)
-    .map((l, i) => ({
-      id: id + i,
-      lead_id: l.id,
-      status: "draft",
-      subject: "A question about " + l.company_name,
-      body: "Hello,\n\nWould a short call about your workflow automation project be helpful?",
-      created_at: "2026-12-15T08:00:00Z",
-    }));
+  const drafts = leads.slice(0, 2).map((l, i) => ({
+    id: id + i,
+    lead_id: l.id,
+    status: "draft",
+    subject: "A question about " + l.company_name,
+    body: "Hello,\n\nWould a short call about your workflow automation project be helpful?",
+    created_at: "2026-12-15T08:00:00Z",
+  }));
   const tables: Record<string, unknown> = {
     workspace_members: { workspace_id: id, role: "owner" },
     leads,
@@ -106,6 +104,12 @@ test("workspace navigation, company review and mobile draft search", async ({ pa
   }
   await p.getByRole("button", { name: "Collapse sidebar" }).press("Enter");
   await p.getByRole("button", { name: "Expand sidebar" }).press("Enter");
+  const records = p.locator(".crm-scroll tbody");
+  await expect(records).toContainText("Northstar Learning");
+  await expect(records).not.toContainText("Vertex Systems");
+  await p.locator(".rail").getByRole("button", { name: "Companies" }).click();
+  await expect(records.locator("tr").filter({hasText:"Vertex Systems"})).toContainText("Expired · 2026-05-31");
+  await p.locator(".rail").getByRole("button", { name: "Home", exact:true }).click();
   const search = p.getByLabel("Search records");
   await search.fill("Northstar");
   await expect(p.locator(".crm-scroll tbody tr")).toHaveCount(1);

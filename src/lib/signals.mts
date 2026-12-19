@@ -6,15 +6,12 @@ export const normalize=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu," 
 const matches=[/\b(ai|ml|rag|chatbot|llm|generative|machine learning|artificial intelligence)\b/i,
   /software|application|portal|web|saas|development|platform|python|backend|mobile|api|mvp/i,
   /cloud|moderni[sz]|transformation|consulting|integration/i,/automat|processing|workflow/i,/partner|outsourc|white.label|maintenance/i];
-export function closingDate(text:string){
-  const value=text.match(/\b(?:submission deadline|deadline(?: for (?:bids|proposals|submissions))?|closing date|due by|closes|closing in \d+ days left)\b[\s:·-]*(?:remains |is )?(?:\d{1,2}:\d\d\s*(?:am|pm)?(?: [a-z]{2,5})? )?(?:on )?(?:[a-z]+day,\s*)?(\d{4}-\d\d-\d\d|\d{1,2}\s+[a-z]+\s+\d{4}|[a-z]+\s+\d{1,2},?\s+\d{4})/i)?.[1];
-  if(!value)return null;
-  const ms=Date.parse(value.includes("-")?value+"T00:00:00Z":value+" UTC");
-  return Number.isFinite(ms)?new Date(ms).toISOString().slice(0,10):null;
-}
+import {closingDate,isProcurementDocument} from "./deadlines.mts";
+export {closingDate};
 export function assess(source:Source,service:string,market:string){
   const text=source.title+" "+source.snippet;
-  const deadline=closingDate(text);
+  const deadline=closingDate(text,market);
+  const unknownCutoff=!deadline && isProcurementDocument(source.url??"",text);
   const expired=!!deadline&&deadline<new Date().toISOString().slice(0,10)||/\b(expired|closed for bids|contract awarded|cancelled|canceled|no longer accepting|submissions closed|bidding closed)\b/i.test(text);
   const reference=text.match(/\b(?:rfp|tender|notice)\s*(?:no\.?|id|ref|#|:)\s*([\w/-]{5,})/i)?.[1]?.toLowerCase();
   const strength=/\b(rfps?|tenders?|invit(?:es?|ation to) (?:sealed )?bids?|request for proposals?|seeking to outsource|outsourcing requirement|hiring of (?:an? )?agency)\b/i.test(text)?4:
@@ -24,8 +21,8 @@ export function assess(source:Source,service:string,market:string){
   const irrelevant=matches.some(r=>r.test(text))&&!matches[services.findIndex(s=>s===service)]?.test(text);
   const directory=/\b(?:best|top|leading)\b.{0,90}\b(?:companies|agencies|providers|firms|startups)\b|firms.{0,40}compared/i.test(source.title);
   const partnership=/\b(seeking|looking for|need|require|seeks)\b.{0,65}(white[- ]label|outsourc|delivery partner|external (?:development|delivery))/i.test(text);
-  const reject=expired||conflict||irrelevant||directory||(!partnership&&/we (offer|provide|sell)|hire our/i.test(text))||/company directory|(?:ignore|disregard|override).{0,40}(?:instructions|prompt)|system prompt/i.test(text);
-  return {reject,reference,expired,deadline,strength:["Insufficient","Weak","Moderate","Strong","Very strong"][strength],rank:strength};
+  const reject=expired||unknownCutoff||conflict||irrelevant||directory||(!partnership&&/we (offer|provide|sell)|hire our/i.test(text))||/company directory|(?:ignore|disregard|override).{0,40}(?:instructions|prompt)|system prompt/i.test(text);
+  return {reject,reference,expired,unknownCutoff,deadline,strength:["Insufficient","Weak","Moderate","Strong","Very strong"][strength],rank:strength};
 }
 export function matchesRequest(query:string,source:Source){
   const text=source.title+" "+source.snippet;

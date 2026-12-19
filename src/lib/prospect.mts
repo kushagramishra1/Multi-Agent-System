@@ -2,7 +2,7 @@ import type { Lead, Draft } from "../components/dashboard";
 import type { Entry } from "../components/operations";
 import { displayContact, hasRoute } from "./contacts.mts";
 import { ready } from "./grounded.mts";
-import { closingDate } from "./signals.mts";
+import { leadDeadline } from "./deadlines.mts";
 
 function introduction(lead: Lead, procurement: boolean) {
   const company = lead.company_name.trim();
@@ -33,8 +33,6 @@ export function prospectReviews(leads: Lead[], drafts: Draft[], events: Entry[])
     history.get(event.lead_id)!.push(event);
   }
   const saved = new Set(drafts.map(d => d.lead_id));
-  // Workspace leads only arrive after sign-in, outside the static prerender.
-  const today = leads.length ? new Date().toISOString().slice(0, 10) : "";
   return new Map(leads.map(lead => {
     const rows = history.get(lead.id) ?? [];
     const has = (...kinds: string[]) => rows.some(e => kinds.includes(e.kind));
@@ -42,8 +40,7 @@ export function prospectReviews(leads: Lead[], drafts: Draft[], events: Entry[])
     const info = lead.intelligence;
     const route = displayContact(info, contact);
     const growth = info?.growth;
-    const deadline = rows.find(e => e.kind === "Project" && e.due)?.due || info?.deadline;
-    const date = deadline && closingDate("Deadline " + deadline);
+    const cutoff = leadDeadline(lead,rows.find(e => e.kind === "Project" && e.due)?.due);
     const procurement = growth?.sector === "government" ||
       /\b(NHS|school district|government|tender|procurement|RFP|invitation to bid)\b|\.gov\b/i.test(
         [lead.company_name, lead.source_title, lead.source_url, info?.opportunityType].join(" ")
@@ -51,7 +48,8 @@ export function prospectReviews(leads: Lead[], drafts: Draft[], events: Entry[])
     const won = lead.status === "won" || has("Won");
     const lost = lead.status === "lost" || has("Lost");
     const stop = won || lost ? "Opportunity closed"
-      : growth?.status === "EXPIRED" || (date && date < today) ? "Deadline passed"
+      : cutoff.expired ? "Deadline passed"
+      : cutoff.unverified ? "Verify submission deadline"
       : growth?.status === "INELIGIBLE" ? "Seller ineligible"
       : info?.contradiction ? "Conflicting evidence"
       : has("Negative reply", "Mailbox hold", "Contact rejected") ? "Outreach on hold"
@@ -79,7 +77,7 @@ export function prospectReviews(leads: Lead[], drafts: Draft[], events: Entry[])
       !has("Preview rejected", "Sent", "Positive reply", "Meeting completed")
       ? (!procurement && info?.preview) || introduction(lead, procurement)
       : undefined;
-    return [lead.id, { meeting, sale, reason, preview, contact, procurement }] as const;
+    return [lead.id, { meeting, sale, reason, preview, contact, procurement, cutoff }] as const;
   }));
 }
 

@@ -12,7 +12,7 @@ import {
 } from "./qualification.mts";
 import { reviewInstructions, supportedRating, validateReview } from "./review.mts";
 import { sourceKey, validDraft } from "./evidence.mts";
-import { corroboration, assess, normalize,rankSource, matchesRequest, closingDate } from "./signals.mts";
+import { corroboration, assess, normalize,rankSource, matchesRequest } from "./signals.mts";
 import { buildDiscoverySearch } from "./discovery-query.mts";
 
 export type Source = { title: string; url: string; snippet: string; pageAge?:string|null };
@@ -132,7 +132,11 @@ export async function discoverLeads(
   maxResults = 10,
   savedReferences: string[] = [],
 ) {
-  const sources = await searchSources(query, market, service, tools, maxResults);
+  const sources = (await searchSources(query, market, service, tools, maxResults))
+    .filter(source=>{
+      const check=assess(source,service,market);
+      return !check.expired && !check.unknownCutoff;
+    });
   const buyers: Discovery[] = [];
   if (!sources.length) return { sources, buyers };
   const names = new Set(existing.map(normalize));
@@ -330,7 +334,7 @@ export async function researchCompany(
     contactSearch,
     project,
     budget,
-    deadline: closingDate(text) ?? (project ? exact(response.deadline, text) : ""),
+    deadline: assessment.deadline ?? (project ? exact(response.deadline, text) : ""),
     skills: project ? exact(response.skills, text, 450) : "",
 
     industry: verifiedText(response.industry),

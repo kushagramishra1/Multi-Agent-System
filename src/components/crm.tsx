@@ -377,9 +377,12 @@ export function Crm({
       hasRoute(displayContact(l.intelligence, contact(l))) ||
       displayContact(l.intelligence, contact(l)).person,
   );
-  const active = leads.filter((l) => !["won", "lost"].includes(l.status));
+  const active = leads.filter((l) => {
+    const cutoff=reviews.get(l.id)?.cutoff;
+    return !["won", "lost"].includes(l.status) && !cutoff?.expired && !cutoff?.unverified;
+  });
   const pinned = leads.filter((l) => saved.includes(l.id));
-  const ready = leads.filter(eligible);
+  const ready = active.filter(eligible);
   const lists: Partial<Record<View, Lead[]>> = {
     opportunities: active,
     companies: leads,
@@ -424,9 +427,7 @@ export function Crm({
       l,
       reminder: view === "followups" ? reminders[i] : null,
       contact: contact(l),
-      deadline:
-        events.find((e) => e.kind === "Project" && e.lead_id === l.id && e.due)
-          ?.due || l.intelligence?.deadline,
+      deadline: reviews.get(l.id)?.cutoff.date ?? l.intelligence?.deadline,
     }))
     .filter(
       ({ l, contact, reminder }) =>
@@ -1168,7 +1169,7 @@ export function Crm({
                             <td data-label={reminder ? "Due" : "Deadline"}>
                               {reminder?.due
                                 ? pretty(reminder.due)
-                                : deadline || "—"}
+                                : reviewInfo?.cutoff.expired ? "Expired · " + (deadline || "Check source") : reviewInfo?.cutoff.unverified ? "Verify deadline" : deadline || "—"}
                             </td>
                             <td>
                               <button
@@ -1316,7 +1317,7 @@ export function Crm({
             <p>Location · {profile.intelligence?.location||profile.country||"Unknown"} · Search market {profile.intelligence?.market||"Unknown"}</p>
             <p>Skills · {profile.intelligence?.skills||"Unknown"}</p>
             <p>Published budget · {profile.intelligence?.budget||"Unknown"} · Currency {profile.intelligence?.currency||"Unknown"}</p>
-            <p>Published · {profile.intelligence?.pages?.[0]?.published_at||"Unknown"} · Deadline {profile.intelligence?.deadline||"Unknown"}</p>
+            <p>Published · {profile.intelligence?.pages?.[0]?.published_at||"Unknown"} · Deadline {reviews.get(profile.id)?.cutoff.date||profile.intelligence?.deadline||"Unknown"} {reviews.get(profile.id)?.cutoff.expired&&" · Expired"}</p>
             <p>Bidder eligibility · {profile.intelligence?.eligibility||"Unknown"} · Geography {profile.intelligence?.geography||"Unknown"} · Procurement {profile.intelligence?.procurement||"Unknown"}</p>
             <p>Suggested approach · {profile.intelligence?.approach||"Review scope before proposing"}</p>
             <p>Evidence · {profile.confidence||"Unverified"} · {profile.gate_reasons?.join(", ")||"Check expiry, channel and founder approval"}</p>

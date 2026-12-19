@@ -42,7 +42,7 @@ export async function POST(request: Request) {
 
   try {
     const tools=authorizedProviders(auth);
-    const results = await tools.search(search, market);
+    const results = await tools.search({...search,screenDeadlines:true}, market);
     return NextResponse.json({ results, discoveredAt: new Date().toISOString() });
   } catch (error) {
     return providerFailure(error);
