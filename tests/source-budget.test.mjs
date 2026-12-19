@@ -54,6 +54,42 @@ test("a source budget never sets a lead target and can be edited independently",
   assert.equal(interpret("Find private tenders in Canada", base).growth.sector, "private");
   assert.throws(() => sourcePrompt("Scan 101 sources"), /source limit/);
 });
+test("no fixed split shares the full source limit and preserves manual percentages", () => {
+  const mixed = options({ share: null });
+  assert.deepEqual(options(JSON.parse(JSON.stringify(mixed))), mixed);
+  assert.equal(interpret("Find buyers in both sectors", { ...base, growth: mixed }).growth.share, null);
+  assert.deepEqual(sourceRequests(mixed, 10, 1), [{ sector: "both", limit: 10, variant: 0 }]);
+  for (const total of sourceLimits) {
+    const requests = sourceRequests(mixed, total);
+    assert.ok(requests.every(r => r.sector === "both" && r.limit === 10));
+    const queries = requests.map(r => sectorQuery("software", r.sector, r.variant));
+    assert.equal(new Set(queries).size, total / 10);
+    assert.ok(queries.every(q => !q.includes("-site:gov") && !q.includes("-tender")));
+  }
+  assert.deepEqual(sourceRequests(options({ share: 90 }), 20).map(r => r.limit), [9, 2, 9]);
+  for (const sector of ["private", "government"]) {
+    assert.deepEqual(sourceRequests(options({ sector, share: null }), 10), [{ sector, limit: 10, variant: 0 }]);
+  }
+});
+test("a mixed query accepts both sectors and keeps relevance order", async () => {
+  const pages = [
+    {title: "City of Dallas", url: "https://dallas.gov/rfp"},
+    {title: "City of Boston", url: "https://boston.gov/rfp"},
+    {title: "Alpha Labs", url: "https://alpha.example/rfp"},
+  ].map(p => ({ ...p, snippet: p.title + " invites bids for software development." }));
+  const calls = [];
+  const result = await discoverLeads("software", base.market, base.service, [], {
+    growth: options({ share: null }),
+    log: async () => {},
+    search: async request => { calls.push(request); return pages; },
+    model: async (_, { candidates }) => ({
+      candidates: candidates.map(({index, title, snippet}) => ({ index, company: title, signal: snippet })),
+    }),
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].discovery.sector, "both");
+  assert.deepEqual(result.buyers.map(b => b.company), pages.map(p => p.title));
+});
 test("each budget uses distinct provider queries of at most ten results", () => {
   for (const sector of ["both", "private", "government"])
     for (const total of sourceLimits) {

@@ -1,6 +1,6 @@
 import { providerPageSize, requestsPerBatch, sourceRequests } from "./source-budget.mts";
 import { terms, type Settings } from "./command.mts";
-import { evaluate, sectorQuery, sectorOf, type Options, type Seller } from "./growth.mts";
+import { evaluate, matchesSector, sectorQuery, sectorOf, type Options, type Seller } from "./growth.mts";
 import { contactInstructions, contactPages, rankedContacts } from "./contacts.mts";
 import { services, serviceDetails } from "./services.ts";
 import {
@@ -112,7 +112,7 @@ async function searchSources(
           },
           market,
         );
-        const matching = pages.filter((p) => sectorOf(p) === sector).slice(0, limit);
+        const matching = pages.filter((p) => matchesSector(p, sector)).slice(0, limit);
         for (const page of matching) {
           const key = sourceKey(page.url);
           if (seen.has(key)) continue;
@@ -248,7 +248,7 @@ export async function discoverLeads(
         ].find((k) => k === c.kind) ?? "unclassified",
     });
   }
-  if (tools.growth?.sector === "both") {
+  if (tools.growth?.sector === "both" && tools.growth.share !== null) {
     const privateRows = buyers.filter((b) => sectorOf(b.source) === "private");
     const publicRows = buyers.filter((b) => sectorOf(b.source) === "government");
     await tools.log(

@@ -83,6 +83,7 @@ export function Schedules({
     ...override,
   };
   const f = form.settings;
+  const needsTwoQueries = form.growth.sector === "both" && form.growth.share !== null && f.queries < 2;
   const change = (patch: Partial<Search>) => set({ ...override, ...patch });
   const filter = (patch: Partial<Settings>) => change({ settings: { ...f, ...patch } });
   const consent =
@@ -363,8 +364,8 @@ export function Schedules({
           </label>
         ))}
       </fieldset>
-      {form.growth.sector === "both" && f.queries < 2 && (
-        <p>Both sectors need at least two queries.</p>
+      {needsTwoQueries && (
+        <p>A fixed sector split needs at least two queries.</p>
       )}
       <button
         className="button button-primary"
@@ -375,7 +376,7 @@ export function Schedules({
           config.query.length > 240 ||
           !form.local_time ||
           !form.zone ||
-          (form.growth.sector === "both" && f.queries < 2)
+          needsTwoQueries
         }
         onClick={() =>
           run(

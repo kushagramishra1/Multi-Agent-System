@@ -1,4 +1,4 @@
-import { plan, type Options, type Sector } from "./growth.mts";
+import { plan, type Options } from "./growth.mts";
 
 export const sourceLimits = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100] as const;
 export const defaultSources = sourceLimits[0];
@@ -27,7 +27,7 @@ export function sourcePrompt(prompt: string) {
   return { query, limit };
 }
 
-type Request = { sector: Sector; limit: number; variant: number };
+type Request = { sector: Options["sector"]; limit: number; variant: number };
 
 // Allocate the total once, then interleave sector queries so both get an early turn.
 // A schedule may impose a lower maximum number of provider requests.
