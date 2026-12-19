@@ -1,4 +1,5 @@
 "use client";
+import {ReviewWorkspace} from "./review-workspace";
 
 import {prospectReviews} from "@/lib/prospect.mts";
 import {estimate} from "@/lib/conversion.mts";
@@ -606,7 +607,13 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
-          {workspaceId && userId && view === "reports" && <div className="panel"><p>Verified for drafting {leads.filter(ready).length} | Drafts awaiting approval {drafts.filter(d=>!d.superseded&&d.status==="draft"&&leads.some(l=>l.id===d.lead_id&&d.revision===l.revision&&ready(l))).length} | Below threshold {leads.filter(l=>l.lead_score!==null&&l.lead_score<60).length} | Lost {leads.filter(l=>l.status==="lost").length} | Approved drafts {drafts.filter(d=>!d.superseded&&d.status==="approved"&&leads.some(l=>l.id===d.lead_id&&d.revision===l.revision)).length}</p><Evaluation workspace={workspaceId}/></div>}
+          {workspaceId && userId && view === "reports" && <div className="panel report-detail"><dl>
+            <div><dt>Verified for drafting</dt><dd>{leads.filter(ready).length}</dd></div>
+            <div><dt>Drafts awaiting approval</dt><dd>{drafts.filter(d=>!d.superseded&&d.status==="draft"&&leads.some(l=>l.id===d.lead_id&&d.revision===l.revision&&ready(l))).length}</dd></div>
+            <div><dt>Below threshold</dt><dd>{leads.filter(l=>l.lead_score!==null&&l.lead_score<60).length}</dd></div>
+            <div><dt>Lost</dt><dd>{leads.filter(l=>l.status==="lost").length}</dd></div>
+            <div><dt>Approved drafts</dt><dd>{drafts.filter(d=>!d.superseded&&d.status==="approved"&&leads.some(l=>l.id===d.lead_id&&d.revision===l.revision)).length}</dd></div>
+          </dl><Evaluation workspace={workspaceId}/></div>}
           {workspaceId && userId && view === "reports" &&
             <UsageSummary userId={userId} refresh={usageRefresh} providers={providers} />}
 
@@ -619,6 +626,9 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                 Automatic discovery requires both search and AI to be configured.
               </p>}
               <div className="prompt-search">
+                <div className="examples" aria-label="Example searches">
+                {[["Schools in Delhi","Find private schools in Delhi NCR seeking admission automation."],["Healthcare in Canada","Find clinics in Canada seeking an online booking system."],["UK tenders","Find UK public tenders for software development."]].map(([name,prompt])=><button key={name} type="button" disabled={searching||extracting} onClick={()=>updatePrompt(prompt)}>{name}</button>)}
+                </div>
                 <label className="field"><span>Search by prompt</span>
                   <textarea value={topic} rows={3} maxLength={240} disabled={searching||extracting}
                     onChange={e=>updatePrompt(e.target.value)}
@@ -677,12 +687,12 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                 <h3>{review.preview?.subject}</h3><p className="draft-body">{review.preview?.body}</p>
                 <button className="button button-outline" onClick={()=>editable?openDraft(l):openQualification(l)}>{editable?"Edit draft":review.procurement?"Review requirements":"Verify opportunity"}</button>
               </article>})}</div>}
-              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 && suggestions.length === 0 ? <EmptyState title="No drafts yet" text="Check for an active opportunity with a business contact and no prior outreach or holds." action={() => setView("contacts")} actionLabel="Review contacts" /> : <div className="draft-list">{drafts.map((draft) => {
+              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 && suggestions.length === 0 ? <EmptyState title="No drafts yet" text="Check for an active opportunity with a business contact and no prior outreach or holds." action={() => setView("contacts")} actionLabel="Review contacts" /> : <ReviewWorkspace drafts={drafts} leads={leads}>{drafts.map((draft) => {
                 const linkedLead = leads.find((lead) => lead.id === draft.lead_id);
                 const verification=events.find(row=>row.lead_id===draft.lead_id && row.kind.startsWith("Contact "));
                 const recipient=displayContact(linkedLead?.intelligence,verification);
                 const eligible=linkedLead && !draft.superseded && draft.revision===linkedLead.revision && ready(linkedLead) && outreachReady(linkedLead.research_facts,linkedLead.lead_score,linkedLead.score_reasons) && !["won","lost"].includes(linkedLead.status);
-                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<>{conversionDetails(linkedLead)}<ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
+                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<details className="review-context"><summary>Company and contact details</summary>{conversionDetails(linkedLead)}<ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></details>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
                   {eligible && draft.status === "approved" && <div className="draft-actions">
                     {recipient.verified && draft.approved_contact && draft.approved_contact===verification?.id ? <>
                       {recipient.email && <a className="button button-outline" href={"mailto:"+encodeURIComponent(recipient.email).replace("%40","@")+"?subject="+encodeURIComponent(draft.subject)+"&body="+encodeURIComponent(draft.body)}>Open in email app</a>}
@@ -705,7 +715,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                       <button className="button button-primary" disabled={reviewing || !sourceKey(linkedLead.source_url)} onClick={() => approveDraft(draft)}>Approve for {recipient.email||recipient.contactPage||recipient.phone}</button>)}
                   </div>}
                 </article>;
-              })}</div>}
+              })}</ReviewWorkspace>}
             </section>
           )}
 
@@ -790,7 +800,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           </select>
         </label>}
         {owner&&<label className="field">I verified the company, all claims and open vendor requirement against original sources. Valid through (earlier of deadline or 30 days, leave blank if uncertain)<input type="date" min={new Date(today).toISOString().slice(0,10)} max={new Date(today+30*86400000).toISOString().slice(0,10)} value={until} onChange={e=>setUntil(e.target.value)} /></label>}
-        <div className="criteria-list">{qualificationCriteria.map((item) => <div className="criterion" key={item.id}><label htmlFor={`rating-${item.id}`}>{item.label}<small style={{display:"block"}}>{rubrics[qualificationCriteria.indexOf(item)]}</small></label><select id={`rating-${item.id}`} value={qualificationRatings[item.id] ?? 0} onChange={(event) => setQualificationRatings((current) => ({ ...current, [item.id]: Number(event.target.value) }))}><option value={0}>0 · No evidence</option><option value={1}>1 · Weak signal</option><option value={2}>2 · Partial evidence</option><option value={3}>3 · Strong evidence</option><option value={4}>4 · Explicit requirement</option></select>{(qualificationRatings[item.id] ?? 0) > 0 && <input aria-label={`${item.label} source evidence`} value={qualificationEvidence[item.id] ?? ""} onChange={(event) => setQualificationEvidence((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Exact excerpt from the linked source" maxLength={500} required />}
+        <div className="criteria-list">{qualificationCriteria.map((item) => <div className="criterion" key={item.id}><label htmlFor={`rating-${item.id}`}>{item.label}<meter aria-label={item.label+" rating"} value={qualificationRatings[item.id]??0} max={4} min={0}/><small style={{display:"block"}}>{rubrics[qualificationCriteria.indexOf(item)]}</small></label><select id={`rating-${item.id}`} value={qualificationRatings[item.id] ?? 0} onChange={(event) => setQualificationRatings((current) => ({ ...current, [item.id]: Number(event.target.value) }))}><option value={0}>0 · No evidence</option><option value={1}>1 · Weak signal</option><option value={2}>2 · Partial evidence</option><option value={3}>3 · Strong evidence</option><option value={4}>4 · Explicit requirement</option></select>{(qualificationRatings[item.id] ?? 0) > 0 && <input aria-label={`${item.label} source evidence`} value={qualificationEvidence[item.id] ?? ""} onChange={(event) => setQualificationEvidence((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Exact excerpt from the linked source" maxLength={500} required />}
         {owner && <div>
           <select aria-label={item.label+" decision"} value={decisions[item.id]?.decision||""}
             onChange={e=>{

@@ -1,4 +1,7 @@
 "use client";
+import {Welcome, Overview, Skeleton} from "./workspace-overview";
+import {House,PanelLeftClose,PanelLeftOpen,Compass,ArrowRight} from "lucide-react";
+import {qualificationCriteria} from "@/lib/qualification.mts";
 import {ProviderSettings} from "./provider-settings";
 import { useState, useEffect, type ReactNode } from "react";
 import {
@@ -19,7 +22,7 @@ import {
   LayoutGrid,
   Rows3,
   Check,
-  Ellipsis,
+
   LogOut,
   RefreshCw,
   Plus,
@@ -76,9 +79,9 @@ const screens = {
     "Manage upcoming reminders and overdue conversations.",
   ],
   discovery: [
-    "Lead discovery",
+    "Find your next client",
     Search,
-    "Find new buyers by market, industry, company type and service.",
+    "Tell Kryntel who you’re looking for. Review the plan before searching.",
   ],
   research: [
     "Company research",
@@ -86,12 +89,12 @@ const screens = {
     "Review products, business activity and possible needs against public sources.",
   ],
   qualification: [
-    "Lead qualification & opportunity",
+    "Lead qualification",
     ListChecks,
     "Check the evidence for all seven ratings and decide who to approach.",
   ],
   development: [
-    "Outreach & business development",
+    "Ready for outreach",
     Send,
     "Prepare communication for eligible prospects and record the results.",
   ],
@@ -107,20 +110,20 @@ const screens = {
   ],
 } as const;
 export type View = keyof typeof screens;
-const accents = ["Ember", "Pine", "Iris"] as const;
+const accents = ["Indigo","Ember", "Pine", "Iris"] as const;
 type Appearance = {
   accent: (typeof accents)[number];
   compact: boolean;
   cards: boolean;
 };
-const defaults: Appearance = { accent: "Ember", compact: false, cards: false };
-const quickLinks: View[] = [
-  "opportunities",
-  "companies",
-  "contacts",
-  "outreach",
-  "followups",
+const defaults: Appearance = { accent: "Indigo", compact: false, cards: false };
+const sidebar:[string,View[]][]=[
+ ["Workspace",["discovery","opportunities","companies","contacts","saved"]],
+ ["Review",["research","qualification","development"]],
+ ["Engagement",["outreach","followups"]],
+ ["Insights",["reports","sources"]]
 ];
+const aliases:Partial<Record<View,string>>={discovery:"Discover",research:"Research",qualification:"Qualification",development:"Ready to draft",reports:"Analytics"};
 const groups: [string, View[]][] = [
   [
     "Workspace",
@@ -204,6 +207,10 @@ export function Crm({
       clearTimeout(first);
     };
   }, []);
+  const [collapsed,collapse]=useState(false);
+  const [queueOnly,focusList]=useState(false);
+  const home=view==="opportunities"&&!queueOnly;
+  const [profilePage,section]=useState("Overview");
   const [menu, setMenu] = useState(false);
   const [settings, setSettings] = useState(false);
   const [prefs, setPrefs] = useState(defaults);
@@ -246,7 +253,8 @@ export function Crm({
     }
   }
   const [adding, setAdding] = useState(false);
-  const [selectedProfile, setProfile] = useState<Lead | null>(null);
+  const [selectedProfile, selectProfile] = useState<Lead | null>(null);
+  function setProfile(lead:Lead|null){section("Overview");selectProfile(lead)}
   const profile =
     leads.find((l) => l.id === selectedProfile?.id) ?? selectedProfile;
   const [finding, setFinding] = useState("");
@@ -455,7 +463,9 @@ export function Crm({
     );
   if (sort)
     rows.sort((a, b) => (b.l.lead_score ?? -1) - (a.l.lead_score ?? -1));
-  function navigate(v: View) {
+  function navigate(v: View,overview=false) {
+    focusList(!overview);
+    setSettings(false);
     go(v);
     setMenu(false);
     setProfile(null);
@@ -558,6 +568,8 @@ export function Crm({
   return (
     <div
       className="crm-shell"
+      data-collapsed={collapsed}
+      data-view={home?"home":view}
       data-accent={prefs.accent}
       data-density={prefs.compact ? "compact" : "regular"}
       data-layout={prefs.cards ? "cards" : "table"}
@@ -572,14 +584,36 @@ export function Crm({
           }}
         />
       )}
+      <a className="skip" href="#workspace-main">Skip to content</a>
+      <aside className="rail">
+        <button className="desk-logo" aria-label="Kryntel.ai home" onClick={()=>navigate("opportunities",true)}>
+          <svg aria-hidden="true" viewBox="0 0 36 36" width="32" height="32" fill="currentColor"><path d="M2 4h8v28H2zm12 13L24 4h10L23 17zm0 2h9l11 13H24z"/></svg>
+          <span>Kryntel<span>.ai</span></span>
+        </button>
+        <nav aria-label="Workspace">
+        {sidebar.map(([heading,items],index)=><section key={heading}>
+          <h2>{heading}</h2>
+          {!index&&<button title="Home" aria-label="Home" aria-current={home?"page":undefined} onClick={()=>navigate("opportunities",true)}><House size={18}/><span>Home</span></button>}
+          {items.map(v=>{
+            const Icon=screens[v][1],name=aliases[v]??screens[v][0];
+            const badge=v==="followups"?due.length:v==="outreach"?drafts.filter(d=>d.status==="draft"&&!d.superseded).length:0;
+            return <button key={v} title={name} aria-label={collapsed?name:undefined} aria-current={!home&&v===view?"page":undefined} onClick={()=>navigate(v)}>
+              <Icon size={18}/><span>{name}</span>{workspace&&!!badge&&<small>{" "}{badge}</small>}
+            </button>
+          })}
+        </section>)}
+        </nav>
+        <button className="rail-foot" title={collapsed?"Expand sidebar":"Collapse sidebar"} aria-label={collapsed?"Expand sidebar":"Collapse sidebar"} onClick={()=>collapse(!collapsed)}>
+        {collapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}<span>Collapse sidebar</span></button>
+      </aside>
       <header className="desk-top">
         <div className="desk-inner">
           <button
             className="desk-logo"
-            aria-label="Kryntel home"
+            aria-label="Kryntel.ai home"
             onClick={() => {
               setSettings(false);
-              navigate("opportunities");
+              navigate("opportunities",true);
             }}
           >
             <svg
@@ -595,20 +629,7 @@ export function Crm({
               Kryntel<span>.ai</span>
             </span>
           </button>
-          <nav className="desk-nav" aria-label="Workspace">
-            {quickLinks.map((v) => (
-              <button
-                key={v}
-                aria-current={view === v ? "page" : undefined}
-                onClick={() => {
-                  setSettings(false);
-                  navigate(v);
-                }}
-              >
-                {screens[v][0]}
-              </button>
-            ))}
-          </nav>
+          <div className="crumb"><Compass size={17}/> Workspace <ChevronRight size={14}/> <b>{home?"Home":aliases[view]??title}</b></div>
           <button
             aria-label="Open navigation"
             aria-expanded={menu}
@@ -618,7 +639,7 @@ export function Crm({
               setSettings(false);
             }}
           >
-            <Ellipsis className="desktop-dots" size={20} />
+
             <Menu className="mobile-bars" size={21} />
           </button>
           <div className="desk-actions">
@@ -639,8 +660,8 @@ export function Crm({
             <button
               className="tool"
               aria-expanded={settings}
-              aria-label="Appearance settings"
-              title="Appearance settings"
+              aria-label="Settings"
+              title="Settings"
               onClick={() => {
                 setSettings(!settings);
                 setMenu(false);
@@ -667,7 +688,9 @@ export function Crm({
             )}
           </div>
           {menu && (
-            <div className="desk-flyout desk-directory">
+            <div className="desk-flyout desk-directory" role="dialog" aria-modal="true" aria-label="Navigation">
+              <button className="drawer-home" onClick={()=>setMenu(false)}><X size={17}/> Close navigation</button>
+              <button className="drawer-home" onClick={()=>navigate("opportunities",true)}><House size={17}/> Home</button>
               <nav aria-label="All pages">
                 {groups.map(([name, links]) => (
                   <section key={name}>
@@ -677,7 +700,7 @@ export function Crm({
                       return (
                         <button
                           key={v}
-                          aria-current={view === v ? "page" : undefined}
+                          aria-current={!home&&view === v ? "page" : undefined}
                           onClick={() => navigate(v)}
                         >
                           <Icon size={16} />
@@ -707,14 +730,14 @@ export function Crm({
           )}
           {settings && (
             <section
-              className="desk-flyout desk-settings"
-              aria-label="Appearance"
+              className="desk-flyout desk-settings" role="dialog" aria-modal="true"
+              aria-label="Workspace settings"
             >
               <header>
                 <strong>Settings</strong>
                 <button
                   onClick={() => setSettings(false)}
-                  aria-label="Close appearance"
+                  aria-label="Close settings"
                 >
                   <X size={18} />
                 </button>
@@ -767,9 +790,10 @@ export function Crm({
           )}
         </div>
       </header>
-      <main className="crm-main">
+      <main id="workspace-main" tabIndex={-1} className="crm-main">
         <div className="crm-content">
-          <header className="crm-title">
+          {home&&<Welcome email={email} go={navigate}/>}
+          {!home&&<header className="crm-title">
             <div>
               <h1>{title}</h1>
               <p>{subtitle}</p>
@@ -786,7 +810,7 @@ export function Crm({
                 </button>
               )}
               <button
-                className="button button-primary"
+                className="button button-outline"
                 onClick={() =>
                   leads.length && (view === "contacts" || view === "followups")
                     ? activity(
@@ -800,17 +824,26 @@ export function Crm({
                 {leads.length ? actionLabel : "Add company"}
               </button>
             </div>
-          </header>
+          </header>}
           {alerts}
           {error && !adding && (
             <p role="alert" className="notice notice-error">
               {error}
             </p>
           )}
+          {home&&<>
+            <section className="kpis" aria-label="Workspace summary">
+             {stats.map(([text,n,Icon,v])=><button key={text} onClick={()=>navigate(v)}>
+              <span><Icon size={19}/></span><small>{text}</small><strong>{workspace&&!loading?n:"—"}</strong><ArrowRight size={15}/>
+             </button>)}
+            </section>
+            <Overview workspace={workspace} email={email} loading={loading} leads={leads} events={events} go={navigate} showLead={setProfile}
+            pending={drafts.filter(d=>d.status==="draft"&&!d.superseded).length} due={due.length} reviewCount={lists.research?.length??0} settings={()=>setSettings(true)} auth={auth}/>
+          </>}
           {(view === "opportunities" || groups[1][1].includes(view)) && (
             <section aria-label="AI agents" className="agent-area">
               <header>
-                <h2>Acquisition agents</h2>
+                <h2>Client workflow</h2>
                 {scan && (
                   <button
                     onClick={() => navigate("sources")}
@@ -833,7 +866,6 @@ export function Crm({
                 {groups[1][1].map((v, i) => (
                   <button
                     key={v}
-                    aria-label={screens[v][0]}
                     aria-current={view === v ? "page" : undefined}
                     onClick={() => navigate(v)}
                   >
@@ -887,17 +919,10 @@ export function Crm({
               )}
             </section>
           )}
-          {view === "opportunities" && (
-            <section className="desk-metrics">
-              {stats.map(([text, n, Icon, v]) => (
-                <button key={text} onClick={() => navigate(v)}>
-                  <Icon size={17} />
-                  <span>{text}</span>
-                  <strong>{workspace && !loading ? n : "—"}</strong>
-                </button>
-              ))}
-            </section>
-          )}
+          {home&&<header className="crm-title queue-title"><h2>Open opportunities</h2><div>
+           <button className="button button-outline" disabled={!rows.length} onClick={download}><Download size={16}/> Export</button>
+           <button className="button button-outline" onClick={add}><Plus size={16}/> Add company</button>
+          </div></header>}
           {lists[view] && (
             <section className="crm-panel">
               <div className="crm-filters">
@@ -1006,7 +1031,7 @@ export function Crm({
                                 : null) ||
                           l.company_name;
                         return (
-                          <tr key={reminder?.id || l.id}>
+                          <tr key={reminder?.id || l.id} data-stage={l.status} onClick={e=>{if(!(e.target as Element).closest("button,a,input,select,label"))setProfile(l)}}>
                             <td>
                               <div className="crm-name">
                                 <button
@@ -1095,7 +1120,7 @@ export function Crm({
                               </span>
                             </td>
                             <td data-label="Fit">
-                              <div className="crm-fit">
+                              <div className="crm-fit" title="Qualification score out of 100">
                                 {l.lead_score !== null && (
                                   <i
                                     style={{
@@ -1189,7 +1214,7 @@ export function Crm({
               </div>
               {!rows.length && (
                 <div className="crm-empty">
-                  <Inbox size={29} />
+                  {loading?<Skeleton/>:<Inbox size={29} />}
                   <strong>
                     {loading
                       ? "Loading workspace…"
@@ -1260,13 +1285,28 @@ export function Crm({
             role="dialog"
             aria-label="Company profile"
           >
-            <button className="modal-close" onClick={() => setProfile(null)}>
+            <button aria-label="Close company profile" className="modal-close" onClick={() => setProfile(null)}>
               <X size={18} />
             </button>
             <h2>{profile.company_name}</h2>
             <p>
               {profile.service} · {label(profile.status)}
             </p>
+            <div className="profile-tags"><span>Fit {profile.lead_score??"—"} / 100</span><span>{eligible(profile)?"Ready to draft":"Review needed"}</span></div>
+            <nav className="profile-tabs" aria-label="Company details">{["Overview","Research","Contacts","Qualification","Outreach","Activity"].map(page=><button key={page} aria-pressed={profilePage===page} onClick={()=>section(page)}>{page}</button>)}</nav>
+            {profilePage==="Overview"&&<>
+            <h3>Company</h3><p>{[profile.intelligence?.industry,profile.intelligence?.location||profile.country].filter(Boolean).join(" · ")||profile.company_name}</p>
+            <h3>Why this lead</h3><p>{profile.intelligence?.project||profile.source_snippet}</p>
+            <h3>Potential need · unconfirmed</h3><p>{profile.research_hypothesis||"Review the source to confirm the need."}</p>
+            <h3>Suggested contact</h3><p>{displayContact(profile.intelligence,contact(profile)).person||profile.intelligence?.target||"No decision-maker confirmed"}</p>
+            </>}
+            {profilePage==="Qualification"&&<>
+              <h3>Lead quality</h3><p>Fit reflects qualification criteria. It does not predict a sale.</p>
+              {qualificationCriteria.map(({id,label})=>{const row=profile.score_reasons?.find(r=>r.criterion===id);return <div className="criterion" key={id}><b>{label}</b><span>{row?.rating??"—"} / 4</span><meter aria-label={label} min={0} max={4} value={row?.rating??0}/><p>{row?.evidence||"Missing evidence"}</p></div>})}
+            </>}
+            {profilePage==="Outreach"&&<><h3>Outreach history</h3>{drafts.filter(d=>d.lead_id===profile.id).map(d=><article key={d.id}><strong>{d.subject} · {d.superseded?"Superseded":d.status}</strong><p className="draft-body">{d.body}</p></article>)}<button className="crm-link" onClick={()=>navigate("outreach")}>Open outreach review <ArrowRight size={16}/></button></>}
+            {profilePage==="Activity"&&<><h3>Activity history</h3>{events.filter(e=>e.lead_id===profile.id).map(e=><p key={e.id}>{pretty(e.created_at)} · {e.kind} <br/>{e.detail}</p>)}{!events.some(e=>e.lead_id===profile.id)&&<p>No activity recorded yet.</p>}</>}
+            {profilePage==="Research"&&<>
             <h3>Source excerpt</h3>
             <p>{profile.source_snippet}</p>
             {profile.research_facts && <><h3>Research summary &middot; check against evidence</h3><p>{profile.research_facts}</p></>}
@@ -1294,6 +1334,8 @@ export function Crm({
                 <p>{profile.research_hypothesis}</p>
               </>
             )}
+            </>}
+            {profilePage==="Contacts"&&<>
             <h3>Business contact</h3>
             <p>{contact(profile)?.kind || "Candidate only"} · Mailbox ownership unconfirmed</p>
             <p>Suggested role · {profile.intelligence?.target||"Unknown"} · Confirm authority over the proposed work.</p>
@@ -1323,6 +1365,8 @@ export function Crm({
                 Record verification
               </button>
             </div>
+            </>}
+            {!!profile.gate_reasons?.length&&<p className="notice notice-warn">{profile.gate_reasons.join(" · ")}</p>}
             <h3>Next action</h3>
             <p>
               {profile.next_action ||
@@ -1418,7 +1462,7 @@ export function Crm({
             <button
               type="button"
               disabled={busy}
-              className="modal-close"
+              className="modal-close" aria-label="Close add company"
               onClick={() => {
                 setAdding(false);
                 setError("");
