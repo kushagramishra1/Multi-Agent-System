@@ -1,0 +1,13 @@
+# Baseline at 0354873
+
+The development branch contains unreleased changes through the command migration. Production eed5d91 does not include the five migrations following campaign automation. Turning off new flags preserves this development baseline. It cannot turn that baseline into master. Reconcile that separate release before promotion.
+
+Next 16.5.1 App Router, React 19, TypeScript 5.9, npm lockfile and Supabase JS 2.120.0 run as a single app. page.tsx passes configuration to Dashboard and Crm. AuthDialog and auth-email handle registration, password and OTP flows, recovery and username lookup. verifyBearerUser resolves the bearer with Supabase Auth and checks membership. Browser requests use the publishable key and RLS. Owner settings and founder approval have different policies. Keep sign-in, OTP templates and lookup credentials separate from mailbox authorization.
+
+Filters and Command interpret a prompt. Discovery batches POST to /api/agents. Session providers reserve quota, search Tavily or permitted Exa, then research and score via Gemini or Groq. SearchAndQualify passes results to save_agent_result. The separate /api/discover handles search only. V2 rates seven criteria 0–4 with weights 20/25/20/10/10/10/5 and threshold 60 plus evidence gates. Growth adds seller constraints. /api/recheck checks freshness. /api/outreach and the draft editor prepare revisions. Founder approval binds the reviewed contact. Contacts, opportunities and reports share leads, activity and company links.
+
+The sixteen SQL migrations cover membership, leads, drafts, provider counters, campaigns, activity, bookmarks, username login, evaluation, evidence, approvals, mail, identities, resume state, seller profiles and command tasks. Policies scope rows by user and workspace. The cron worker checks a separate database secret. vercel.json runs daily. Finer schedules require an external tick. The agents route requests up to 240 seconds. The provider cache is process-local. The Gmail route uses encrypted read-only grants, a 25-message cap and local reply holds. MX checks are insufficient for mailbox verification. No live dispatch or automated reply authorization was demonstrated.
+
+The [Sellbird public overview](https://github.com/ethanplusai/sellbird) informed separation of public business discovery, website evidence, address checks, sequence review and inbox handling. Kryntel keeps its own TypeScript routes, Postgres authorization, agents and UI. No reference code or prompts imported.
+
+See TEST_RESULTS for baseline checks. Hosted schema parity, independent labels, account access, provider quota and commercial hosting terms remain unverified.

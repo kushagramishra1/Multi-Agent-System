@@ -19,6 +19,7 @@ test("Supabase migrations, workspace isolation and versioned review",async()=>{
    await db.exec(file("migrations/"+f));
  }
  await db.exec(file("tests/v2.sql"));
+ await db.exec(file("tests/acquisition.sql"));
  }catch(e){throw Error([e.message,e.where,e.detail,e.position].join(" "))}
  finally{await db.close()}
 });
