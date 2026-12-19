@@ -1,3 +1,5 @@
+import { sectorOf, type Sector } from "./growth.mts";
+import { providerPageSize } from "./source-budget.mts";
 import { sourceKey } from "./evidence.mts";
 import { assess, matchesRequest } from "./signals.mts";
 
@@ -70,7 +72,7 @@ export function providerFailure(error: unknown) {
   return Response.json({ error: failure.message }, { status: failure.status });
 }
 
-export type SearchInput = { query: string; countryCode?: string; purpose?: "company" | "contact"; signal?: string; limit?: number; discovery?: {topic:string;service:string} };
+export type SearchInput = { query: string; countryCode?: string; purpose?: "company" | "contact"; signal?: string; limit?: number; discovery?: {topic:string;service:string;sector?:Sector} };
 
 const objectives = {
   discovery: "Rank current buyer notices, RFPs, outsourcing and expansion announcements first. Exclude vendor pitches and directories. Extract buyer names, requirements and deadlines.",
@@ -86,7 +88,7 @@ export async function searchWeb(search: SearchInput, market: string, provider = 
   const days=requested>0 && requested<=365?requested:recent?30:0;
   const since=days?new Date(Date.now()-days*86400000).toISOString():null;
   const tavily = provider === "Tavily";
-  const limit=Number.isInteger(search.limit)?Math.max(1,Math.min(10,search.limit!)):10;
+  const limit=Number.isInteger(search.limit)?Math.max(1,Math.min(providerPageSize,search.limit!)):providerPageSize;
   if (tavily) {
     const payload = await request(provider, "https://api.tavily.com/search", { Authorization: "Bearer " + process.env.TAVILY_API_KEY!.trim() }, {
       query: search.query, topic: "general", search_depth: "basic", max_results: limit,
@@ -231,6 +233,7 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
       if(!discovery)return pages;
       // Directory-only responses are a miss so the secondary provider gets a chance.
       return pages.filter(page=>{
+        if(discovery.sector && sectorOf(page)!==discovery.sector)return false;
         const check=assess(page,discovery.service,market);
         return !check.reject && check.rank>=2 && matchesRequest(discovery.topic,page);
       });

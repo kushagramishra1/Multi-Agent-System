@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  sourceLimits,
+  sourceRequests,
+  sourcePrompt,
+  validSourceLimit,
+} from "../src/lib/source-budget.mts";
+import { runDiscoveryBatches } from "../src/lib/discovery-batches.mts";
+import { interpret } from "../src/lib/command.mts";
+import { parseFilters } from "../src/lib/filters.mts";
+import { options, sectorQuery } from "../src/lib/growth.mts";
+import { searchAndQualify } from "../src/lib/agents.mts";
+
+const base = { service: "Software development", market: "India", growth: options() };
+test("only the dropdown's 10–100 budgets are valid for filters and API requests", () => {
+  const filters = {
+    service: base.service,
+    country: base.market,
+    buyingIntent: "Any intent",
+    companyType: "",
+    industry: "",
+  };
+  for (const maxResults of [...sourceLimits, 0, 5, 11, 99, 101, 110, "100", null, NaN]) {
+    const valid =
+      typeof maxResults === "number" &&
+      maxResults > 0 &&
+      maxResults <= 100 &&
+      maxResults % 10 === 0;
+    assert.equal(validSourceLimit(maxResults), valid);
+    assert.equal(!!parseFilters({ ...filters, maxResults }), valid);
+  }
+});
+test("a source budget never sets a lead target and can be edited independently", () => {
+  const p = interpret(
+    "Find 5 private hospitals in Canada looking for software development. Check 100 sources.",
+    base,
+  );
+  assert.equal(p.filters.maxResults, 100);
+  assert.equal(p.growth.target, 5);
+  assert.equal(p.market, "Canada");
+  assert.equal(p.growth.sector, "private");
+  assert.doesNotMatch(p.prompt, /100 sources/);
+  assert.equal(interpret("Find 100 companies in the UK", base).filters.maxResults, 10);
+  assert.equal(
+    interpret("Find companies in India", { ...base, maxResults: 80 }).filters.maxResults,
+    80,
+  );
+  assert.equal(sourcePrompt("Search 40 sources for AI projects").query, "AI projects");
+  assert.equal(sourcePrompt("Find hospitals, source limit: 30").limit, 30);
+  const mixed = interpret("Find private and government buyers. Check 40 sources. Healthcare", base);
+  assert.equal(mixed.growth.sector, "both");
+  assert.equal(mixed.prompt, "Find private and government buyers. Healthcare");
+  assert.equal(interpret("Find private tenders in Canada", base).growth.sector, "private");
+  assert.throws(() => sourcePrompt("Scan 101 sources"), /source limit/);
+});
+test("each budget uses distinct provider queries of at most ten results", () => {
+  for (const sector of ["both", "private", "government"])
+    for (const total of sourceLimits) {
+      const requests = sourceRequests(options({ sector }), total);
+      assert.equal(
+        requests.reduce((n, r) => n + r.limit, 0),
+        total,
+      );
+      assert.ok(requests.every((r) => r.limit > 0 && r.limit <= 10));
+      const queries = requests.map((r) => sectorQuery("software", r.sector, r.variant));
+      assert.equal(new Set(queries).size, queries.length);
+      if (sector === "both")
+        assert.equal(
+          requests.filter((r) => r.sector === "private").reduce((n, r) => n + r.limit, 0),
+          (total * 7) / 10,
+        );
+    }
+  assert.equal(sourceRequests(options(), 100, 4).length, 4);
+});
+test("100-source interactive discovery actually checks all 100 with bounded model inputs", async () => {
+  let sequence = 0,
+    reviewed = 0;
+  const pages = [];
+  const report = await runDiscoveryBatches(
+    base.growth,
+    100,
+    () => false,
+    async (sourcePage) => {
+      pages.push(sourcePage);
+      return searchAndQualify(
+        { ...base, query: "software", maxResults: 100 },
+        [],
+        {
+          version: "v2",
+          growth: base.growth,
+          sourcePage,
+          log: async () => {},
+          search: async ({ limit, discovery }) =>
+            Array.from({ length: limit }, () => ({
+              title: "Fixture company",
+              snippet: "Seeking software vendor",
+              url:
+                "https://buyer." +
+                (discovery.sector === "private" ? "example" : "gov") +
+                "/" +
+                ++sequence,
+            })),
+          model: async (_, data) => {
+            assert.ok(data.candidates.length <= 10);
+            reviewed += data.candidates.length;
+            return { candidates: [] };
+          },
+        },
+        async () => assert.fail("No candidates should be invented"),
+      );
+    },
+    async () => {},
+  );
+  assert.deepEqual(pages, [0, 1, 2, 3, 4]);
+  assert.equal(reviewed, 100);
+  assert.equal(report.sources.length, 100);
+  assert.equal(report.outcomes.length, 0);
+});
+test("tracking duplicates, cancellation and a failed buyer do not cause extra searches", async () => {
+  const page = {
+    sources: [{ url: "https://a.example/" }, { url: "https://a.example/?utm_campaign=1" }],
+    message: "",
+    outcomes: [],
+    deferred: 1,
+  };
+  let count = 0;
+  const result = await runDiscoveryBatches(
+    options(),
+    100,
+    () => count === 1,
+    async () => {
+      count++;
+      return page;
+    },
+    async () => {},
+  );
+  assert.equal(count, 1);
+  assert.equal(result.sources.length, 1);
+  await runDiscoveryBatches(
+    options(),
+    100,
+    () => false,
+    async () => {
+      count++;
+      return { ...page, outcomes: [{ status: "failed" }] };
+    },
+    async () => {},
+  );
+  assert.equal(count, 2);
+});

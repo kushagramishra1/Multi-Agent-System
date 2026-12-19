@@ -1,3 +1,5 @@
+import { defaultSources, validSourceLimit, sourcePageCount } from "@/lib/source-budget.mts";
+import { options, type Options } from "@/lib/growth.mts";
 import {
   contactInstructions,
   contactPages,
@@ -29,6 +31,9 @@ type Job = {
   workspace_id: string;
   user_id: string;
   maxResults?:number;
+  growth?: Options;
+  sourcePage?: number;
+  remaining?: number;
   query: string;
   market: string;
   service: string;
@@ -86,6 +91,9 @@ async function run(job: Job, db?: SupabaseClient) {
   };
   try {
     const tools: Tools = {
+      growth: db ? options(job.growth ?? {}) : undefined,
+      sourcePage: db ? job.sourcePage ?? 0 : undefined,
+      remaining: db ? job.remaining : undefined,
       version:process.env.QUALIFICATION_VERSION==="v1"?"v1":"v2",
       log: async (message) => {
         stage = message.split(" ")[0];
@@ -297,7 +305,10 @@ export async function POST(request: Request) {
     typeof body?.query !== "string" ||
     !body.query.trim() ||
     body.query.length > 240 || !buildDiscoverySearch(body.query,body.market,body.service) ||
-    (body.maxResults!==undefined && (!Number.isInteger(body.maxResults)||body.maxResults<1||body.maxResults>10)) ||
+    (body.maxResults !== undefined && !validSourceLimit(body.maxResults)) ||
+    (body.remaining !== undefined && (!Number.isInteger(body.remaining) || body.remaining < 1 || body.remaining > 20)) ||
+    (body.sourcePage !== undefined && (!Number.isInteger(body.sourcePage) || body.sourcePage < 0 ||
+      body.sourcePage >= sourcePageCount(options(body.growth ?? {}),body.maxResults ?? defaultSources))) ||
     typeof body.workspace_id !== "string"
   )
     return Response.json(

@@ -2,6 +2,11 @@
 
 import { ContactDetails } from "./contact-details";
 import { displayContact } from "@/lib/contacts.mts";
+import { DiscoveryControls, SourceLimit } from "./growth";
+import { interpret } from "@/lib/command.mts";
+import { sourcePrompt, defaultSources } from "@/lib/source-budget.mts";
+import { options } from "@/lib/growth.mts";
+import { runDiscoveryBatches } from "@/lib/discovery-batches.mts";
 import { DiscoveryResults } from "./discovery-results";
 import { outreachReady, type DiscoveryReport } from "@/lib/agents.mts";
 import {Crm,type View} from "./crm";
@@ -10,7 +15,7 @@ import { ready } from "@/lib/grounded.mts";
 import { intents,parseFilters } from "@/lib/filters.mts";
 import { qualificationCriteria, qualificationScoreFor,priority,rubrics } from "@/lib/qualification.mts";
 import { sourceKey, sourceMentionsCompany } from "@/lib/evidence.mts";
-import { FormEvent, useEffect, useState } from "react";
+import { useRef, FormEvent, useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { AuthDialog } from "./auth-dialog";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -213,7 +218,10 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [industry,setIndustry]=useState("");
   const [companyType,setCompanyType]=useState("");
   const [intent,setIntent]=useState("Any intent");
-  const [maxResults,setMaxResults]=useState(10);
+  const [maxResults,setMaxResults]=useState<number>(defaultSources);
+  const [growth,setGrowth]=useState(()=>options());
+  const stopped=useRef(false);
+  const [promptIssue,setPromptIssue]=useState("");
   const [extracting,setExtracting]=useState(false);
   const [preview,setPreview]=useState("");
   const [reason,setReason]=useState("");
@@ -222,6 +230,19 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [eligibility,setEligibility]=useState("Unknown");
   const [until,setUntil]=useState("");
   const [feedback,setFeedback]=useState("");
+  function updatePrompt(value:string){
+    setQuery(value);setPreview("");setPromptIssue("");setSearchError("");
+    if(!value.trim())return;
+    try {
+      const plan=interpret(value,{market,service,growth,maxResults});
+      setMaxResults(plan.filters.maxResults);
+      setGrowth(plan.growth);
+      const country=markets.find(m=>m===plan.market);
+      const offering=services.find(s=>s===plan.service);
+      if(country)setMarket(country);
+      if(offering)setService(offering);
+    } catch(e) { setPromptIssue(messageFrom(e)) }
+  }
   async function extract(){
     if(!supabase||!user){setAuthOpen(true);return}
     setExtracting(true);setPreview("");setSearchError("");
@@ -234,11 +255,12 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       if(!r.ok||!filters)throw Error(data.error||"Review the search manually.");
       setLocation(filters.location??"");setOpportunityType(filters.opportunityType??"Any");setFreshness(filters.freshnessDays??0);
       setIndustry(filters.industry);setCompanyType(filters.companyType);setService(filters.service);
-      setMarket(filters.country);setIntent(filters.buyingIntent);setMaxResults(filters.maxResults);
+      setMarket(filters.country);setIntent(filters.buyingIntent);
       setPreview("Filters extracted. Review the fields below before searching.");
     }catch(e){setSearchError(messageFrom(e))}finally{setExtracting(false);setUsageRefresh(n=>n+1)}
   }
-  const query=[topic,location,industry,companyType,intent==="Any intent"?"":intent,
+  const terms=promptIssue ? "" : sourcePrompt(topic).query;
+  const query=[terms,location,industry,companyType,intent==="Any intent"?"":intent,
     opportunityType==="Any"?"":opportunityType, freshness?"last "+freshness+" days":""]
     .map(v=>v.trim()).filter((v,i,parts)=>!!v&&!parts.slice(0,i).some(p=>p.toLowerCase().includes(v.toLowerCase()))).join(" ");
   const [market, setMarket] = useState<(typeof markets)[number]>("India");
@@ -338,25 +360,25 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       return;
     }
     if (!searchConfigured || !providers.ai || !workspaceId || searching) return;
+    stopped.current=false;
     setSearching(true);
     setSearchError("");
     setReport(null);
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       if (sessionError || !session || session.user.id !== user.id) throw new Error(sessionError?.message ?? "Sign in again before searching.");
-      const response = await fetch("/api/agents", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({ workspace_id:workspaceId, query, market, service,maxResults }),
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !Array.isArray(payload?.outcomes)) {
-        throw new Error(payload?.error || "Agent run interrupted. Check Opportunities before retrying.");
-      }
-      setReport(payload);
+      await runDiscoveryBatches(growth,maxResults,()=>stopped.current,async(sourcePage,remaining)=>{
+        const response = await fetch("/api/agents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer "+session.access_token },
+          body: JSON.stringify({workspace_id:workspaceId,query,market,service,maxResults,growth,sourcePage,remaining}),
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || !Array.isArray(payload?.sources) || !Array.isArray(payload?.outcomes)) {
+          throw new Error(payload?.error || "Agent run interrupted. Check Opportunities before retrying.");
+        }
+        return payload;
+      },async report=>setReport(report));
     } catch (error) {
       setSearchError(messageFrom(error));
     } finally {
@@ -579,16 +601,27 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
               {(!searchConfigured || !providers.ai) && <p className="notice notice-warn" role="status">
                 Automatic discovery requires both search and AI to be configured.
               </p>}
-              <div className="draft-actions filter-actions">
-                {["Find Indian startups actively looking for outsourced AI development services","UK hospitals seeking workflow automation tenders"].map(example=><button className="crm-link" key={example} onClick={()=>{setQuery(example);setPreview("")}}>{example}</button>)}
+              <div className="prompt-search">
+                <label className="field"><span>Search by prompt</span>
+                  <textarea value={topic} rows={3} maxLength={240} disabled={searching||extracting}
+                    onChange={e=>updatePrompt(e.target.value)}
+                    placeholder="Find 5 private hospitals in Canada looking for a software development partner. Check 50 sources."/>
+                </label>
+                <p>Describe the buyers and what they need. Review the filters below or use AI to refine them.</p>
+                {promptIssue && <p role="alert">{promptIssue}</p>}
               </div>
               <div className="draft-actions filter-actions">
-                <button className="button button-outline" disabled={extracting||searching||!topic.trim()} onClick={extract}>{extracting?"Extracting...":"Preview AI filters"}</button>
-                <span role="status">{preview||"Enter a request below or choose an example. Manual filters also work."}</span>
+                {["Find Indian startups actively looking for outsourced AI development services","UK hospitals seeking workflow automation tenders"].map(example=><button className="crm-link" key={example} disabled={searching||extracting} onClick={()=>updatePrompt(example)}>{example}</button>)}
+              </div>
+              <div className="draft-actions filter-actions">
+                <button className="button button-outline" disabled={extracting||searching||!topic.trim()||!!promptIssue} onClick={extract}>{extracting?"Extracting...":"Preview AI filters"}</button>
+                <span role="status">{preview||"Review your search plan before running it."}</span>
               </div>
               <div className="ops-grid search-segments">
+                <label className="field"><span>Market</span><select value={market} onChange={(event) => setMarket(event.target.value as (typeof markets)[number])}>{markets.map((item) => <option key={item}>{item}</option>)}</select></label>
+                <label className="field"><span>Kryntel service</span><select value={service} onChange={(event) => setService(event.target.value as Service)}>{services.map((item) => <option key={item}>{item}</option>)}</select></label>
+                <SourceLimit value={maxResults} onChange={setMaxResults}/>
                 <label className="field"><span>Buying intent</span><select value={intent} onChange={e=>setIntent(e.target.value)}>{intents.map(v=><option key={v}>{v}</option>)}</select></label>
-                <label className="field"><span>Source limit</span><select value={maxResults} onChange={e=>setMaxResults(Number(e.target.value))}>{Array.from({length:10},(_,i)=><option key={i}>{i+1}</option>)}</select></label>
                 <label className="field"><span>Industry</span><input maxLength={40} placeholder="e.g. Healthcare" value={industry} onChange={e=>setIndustry(e.target.value)}/></label>
                 <label className="field"><span>Location</span><input maxLength={40} value={location} onChange={e=>setLocation(e.target.value)} placeholder="City or region"/></label>
                 <label className="field"><span>Opportunity type</span><select value={opportunityType} onChange={e=>setOpportunityType(e.target.value)}>
@@ -597,13 +630,13 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                 <label className="field"><span>Published within days (0 for default)</span><input type="number" min={0} max={365} step={1} value={freshness} onChange={e=>setFreshness(Math.min(365,Math.max(0,Math.floor(Number(e.target.value)))))} /></label>
                 <label className="field"><span>Company type</span><input maxLength={40} placeholder="e.g. SaaS startup" value={companyType} onChange={e=>setCompanyType(e.target.value)}/></label>
               </div>
-              <form className="discovery-form" onSubmit={discover}>
-                <label className="field search-field"><span>What are you looking for?</span><div className="input-with-icon"><Icon name="search" size={18} /><input value={topic} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. startup hiring for an AI implementation partner" maxLength={158} /></div></label>
-                <label className="field"><span>Market</span><select value={market} onChange={(event) => setMarket(event.target.value as (typeof markets)[number])}>{markets.map((item) => <option key={item}>{item}</option>)}</select></label>
-                <label className="field"><span>Kryntel service</span><select value={service} onChange={(event) => setService(event.target.value as Service)}>{services.map((item) => <option key={item}>{item}</option>)}</select></label>
-                <button className="button button-primary search-button" disabled={!supabase || !searchConfigured || !providers.ai || authLoading || (Boolean(user) && !workspaceId) || searching || extracting || !query.trim() || query.length>240}>{searching ? <><span className="spinner" /> Running agents…</> : <>Search &amp; qualify <Icon name="arrow" size={15} /></>}</button>
+              <DiscoveryControls value={growth} change={setGrowth}/>
+              <form className="draft-actions filter-actions" onSubmit={discover}>
+                <span>Review up to {maxResults} sources and save up to {growth.target} buyers. Larger searches use more quota.</span>
+                {searching && <button type="button" className="button button-outline" onClick={()=>{stopped.current=true}}>Stop after batch</button>}
+                <button className="button button-primary search-button" disabled={!supabase || !searchConfigured || !providers.ai || authLoading || (Boolean(user) && !workspaceId) || searching || extracting || !!promptIssue || !query.trim() || query.length>240}>{searching ? <><span className="spinner" /> Running agents…</> : <>Search &amp; qualify <Icon name="arrow" size={15} /></>}</button>
               </form>
-              <div className="discovery-disclaimer"><span>i</span><p>Each search processes up to three new buyers. Owners verify the buyer and open requirement before drafting. Keep combined filters within 240 characters. Nothing is sent automatically.</p></div>
+              <div className="discovery-disclaimer"><span>i</span><p>Each batch processes up to three new buyers. Owners verify the buyer and open requirement before drafting. Keep combined filters within 240 characters. Nothing is sent automatically.</p></div>
               {searchError && <div className="inline-error" role="alert">{searchError}</div>}
               {searching && <div role="status" className="search-loading"><span className="spinner" /> Checking sources, researching buyers and scoring opportunities. This can take a few minutes.</div>}
               {report && <DiscoveryResults report={report} open={setView} />}
