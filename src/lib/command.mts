@@ -1,6 +1,8 @@
+import { defaultSources, sourcePrompt, validSourceLimit } from "./source-budget.mts";
 import { markets, services } from "./services.ts";
 import { options, type Options } from "./growth.mts";
 export type Settings = {
+  maxResults: number;
   queries: number;
   buyers: number;
   depth: number;
@@ -21,6 +23,7 @@ const limit = (n: unknown, max: number, fallback: number) =>
 export function settings(data: Partial<Settings> = {}): Settings {
   const text = (s: unknown) => (typeof s === "string" ? s.trim().slice(0, 100) : "");
   return {
+    maxResults: validSourceLimit(data.maxResults) ? data.maxResults : defaultSources,
     queries: limit(data.queries, 4, 2),
     buyers: limit(data.buyers, 40, 10),
     depth: limit(data.depth, 3, 3),
@@ -134,7 +137,7 @@ export function selectTargets(plan: ReturnType<typeof interpret>, scope: Candida
 
 export function interpret(
   prompt: string,
-  base: { market: string; service: string; growth: Options },
+  base: { market: string; service: string; growth: Options; maxResults?: number },
   previous = false,
 ) {
   if (
@@ -145,10 +148,15 @@ export function interpret(
     throw Error(
       "Use the dedicated controls for changes or sending. Commands cannot authorize those actions.",
     );
+  const source = sourcePrompt(prompt);
+  if (!source.query.trim()) throw Error("Describe the buyers or opportunity you want to find.");
+  prompt = source.query;
   const daily = /\b(daily|every day|each day)\b/i.test(prompt);
   const follow =
-    previous && /\b(now|their|them|these|those|top|only show|same|previous)\b/i.test(prompt);
-  const action = objective(prompt, daily, follow);
+    previous &&
+    !/\b(find|search|discover)\b/i.test(prompt) &&
+    /\b(now|their|them|these|those|top|only show|same|previous)\b/i.test(prompt);
+  const action = source.limit && !follow ? "Discovery" : objective(prompt, daily, follow);
   const market =
     markets.find((m) => prompt.toLowerCase().includes(m.toLowerCase())) ??
     (/\buk\b/i.test(prompt)
@@ -167,13 +175,16 @@ export function interpret(
         : /automation/i.test(prompt)
           ? services[3]
           : base.service;
-  const sector = /both sectors|b2b and b2g/i.test(prompt)
-    ? "both"
-    : /government|tender|b2g/i.test(prompt)
-      ? "government"
-      : /private|b2b/i.test(prompt)
-        ? "private"
-        : base.growth.sector;
+  const privateBuyers = /\b(private|b2b)\b/i.test(prompt);
+  const publicBuyers = /\b(government|public sector|public agencies|b2g)\b/i.test(prompt);
+  const sector =
+    /both sectors/i.test(prompt) || (privateBuyers && publicBuyers)
+      ? "both"
+      : publicBuyers || (!privateBuyers && /\btenders?\b/i.test(prompt))
+        ? "government"
+        : privateBuyers
+          ? "private"
+          : base.growth.sector;
   const time = prompt.match(/\b(?:at|daily)\s+(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?\b/i);
   const hour = time ? Number(time[1]) : 9;
   if (hour > 23 || (time?.[3] && (hour < 1 || hour > 12))) throw Error("Enter a valid daily time.");
@@ -185,6 +196,7 @@ export function interpret(
     Number(prompt.match(/\b(?:find|compare|top|research|discover|rank)\s+(\d+)\b/i)?.[1]) ||
     base.growth.target;
   const filters = settings({
+    maxResults: source.limit ?? base.maxResults,
     area: prompt.match(/\b(Germany|Saudi Arabia|Dubai|London|Delhi|Mumbai)\b/i)?.[0],
     industry: prompt.match(
       /\b(manufacturing|healthcare|hospitals|software companies|IT companies|banking|retail)\b/i,

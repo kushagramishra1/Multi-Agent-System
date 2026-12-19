@@ -9,7 +9,9 @@ import {estimate} from "@/lib/conversion.mts";
 import {Command,type Plan} from "./command";
 import type {Preset} from "./schedules";
 import {options} from "@/lib/growth.mts";
-import {Assessment,DiscoveryControls,Progress} from "./growth";
+import {sourcePrompt,defaultSources} from "@/lib/source-budget.mts";
+import {runDiscoveryBatches} from "@/lib/discovery-batches.mts";
+import {Assessment,DiscoveryControls,Progress,SourceLimit} from "./growth";
 import { Operations,type Entry } from "./operations";
 import { ready } from "@/lib/grounded.mts";
 import { intents,parseFilters } from "@/lib/filters.mts";
@@ -229,7 +231,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [intent,setIntent]=useState("Any intent");
   const [preset,setPreset]=useState<Preset>();
   const [growth,setGrowth]=useState(()=>options());
-  const [maxResults,setMaxResults]=useState(10);
+  const [maxResults,setMaxResults]=useState<number>(defaultSources);
   const [extracting,setExtracting]=useState(false);
   const [preview,setPreview]=useState("");
   const [reason,setReason]=useState("");
@@ -242,6 +244,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
     if(!supabase||!user){setAuthOpen(true);return}
     setExtracting(true);setPreview("");setSearchError("");
     try{
+      const {limit}=sourcePrompt(topic);
       const {data:{session}}=await supabase.auth.getSession();
       if(!session)throw Error("Sign in to extract filters.");
       const r=await fetch("/api/filters",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({prompt:topic})});
@@ -250,7 +253,8 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       if(!r.ok||!filters)throw Error(data.error||"Review the search manually.");
       setLocation(filters.location??"");setOpportunityType(filters.opportunityType??"Any");setFreshness(filters.freshnessDays??0);
       setIndustry(filters.industry);setCompanyType(filters.companyType);setService(filters.service);
-      setMarket(filters.country);setIntent(filters.buyingIntent);setMaxResults(filters.maxResults);
+      setMarket(filters.country);setIntent(filters.buyingIntent);
+      if(limit!==undefined)setMaxResults(limit);
       setPreview("Filters extracted. Review the fields below before searching.");
     }catch(e){setSearchError(messageFrom(e))}finally{setExtracting(false);setUsageRefresh(n=>n+1)}
   }
@@ -348,6 +352,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
 
   async function discover(plan:Plan,stop:()=>boolean,checkpoint:(report:DiscoveryReport)=>Promise<void>) {
     const {prompt:query,market,service,growth}=plan;
+    const limit=plan.filters.maxResults??defaultSources;
     if (!supabase || !user) {
       setAuthOpen(true);
       setAuthMessage("Sign in to search the public web with your workspace.");
@@ -360,31 +365,21 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       if (sessionError || !session || session.user.id !== user.id) throw new Error(sessionError?.message ?? "Sign in again before searching.");
-      let combined:DiscoveryReport={discovered:0,sources:[],outcomes:[],message:"",deferred:0};
-      for(let batch=0;batch<Math.ceil(growth.target/3);batch++){
-      const remaining:number=growth.target-(combined?.outcomes.filter(row=>row.status==="scored").length??0);
-      if(remaining<=0||stop())break;
-      const response = await fetch("/api/agents", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({ workspace_id:workspaceId, query, market, service,maxResults,growth,remaining,settings:plan.filters.days?plan.filters:undefined }),
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !Array.isArray(payload?.outcomes)) {
-        throw new Error(payload?.error || "Agent run interrupted. Check Opportunities before retrying.");
-      }
-      const prior=combined;
-      combined={...payload,sources:Array.from(new Map([...prior.sources,...payload.sources].map(row=>[row.url,row])).values()),outcomes:[...(prior?.outcomes??[]),...payload.outcomes]};
-
-      if(batch)combined.message=combined.outcomes.filter(row=>row.status==="scored").length+" saved of "+growth.target+" requested. "+payload.message;
-      setReport(combined);
-      await checkpoint(combined);
-      if((!payload.deferred&&(growth.target!==20||!payload.outcomes.length))||payload.outcomes.some((row:{status:string})=>row.status==="failed"))break;
-      }
-      return combined;
+      return await runDiscoveryBatches(growth,limit,stop,async(sourcePage,remaining)=>{
+        const response = await fetch("/api/agents", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body:JSON.stringify({workspace_id:workspaceId,query,market,service,maxResults:limit,growth,remaining,sourcePage,settings:{...plan.filters,active:false}}),
+        });
+        const payload=await response.json().catch(()=>null);
+        if(!response.ok||!Array.isArray(payload?.sources)||!Array.isArray(payload?.outcomes)){
+          throw new Error(payload?.error||"Agent run interrupted. Check Opportunities before retrying.");
+        }
+        return payload;
+      },async report=>{setReport(report);await checkpoint(report)});
     } catch (error) {
       setSearchError(messageFrom(error));throw error;
     } finally {
@@ -634,6 +629,20 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
               {(!searchConfigured || !providers.ai) && <p className="notice notice-warn" role="status">
                 Automatic discovery requires both search and AI to be configured.
               </p>}
+              <div className="prompt-search">
+                <label className="field"><span>Search by prompt</span>
+                  <textarea value={topic} rows={3} maxLength={240}
+                    onChange={e=>{setQuery(e.target.value);setPreview("")}}
+                    placeholder="Find private hospitals in the UAE looking for a workflow automation partner. Check 50 sources."/>
+                </label>
+                <p>Describe the buyers and what they need. Review the plan before starting a search.</p>
+                <div className="ops-grid search-segments">
+                <label className="field"><span>Market</span><select value={market} onChange={(event) => setMarket(event.target.value as (typeof markets)[number])}>{markets.map((item) => <option key={item}>{item}</option>)}</select></label>
+                <label className="field"><span>Kryntel service</span><select value={service} onChange={(event) => setService(event.target.value as Service)}>{services.map((item) => <option key={item}>{item}</option>)}</select></label>
+                  <SourceLimit value={maxResults} onChange={setMaxResults}/>
+                </div>
+                <p>Source limit controls how many public results to check. Target buyers controls how many to research. Larger searches can use more quota.</p>
+              </div>
               <DiscoveryControls value={growth} change={setGrowth} />
               <div className="draft-actions"><button className="crm-link" onClick={()=>setQuery("Compare saved leads by service fit and intent")}>Compare leads</button><button className="crm-link" onClick={()=>setQuery("Find buyers looking for software development every day at 9 AM")}>Daily search at 9 AM</button></div>
               <details><summary>Advanced filters</summary>
@@ -642,11 +651,10 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
               </div>
               <div className="draft-actions filter-actions">
                 <button className="button button-outline" disabled={extracting||searching||!topic.trim()} onClick={extract}>{extracting?"Extracting...":"Preview AI filters"}</button>
-                <span role="status">{preview||"Enter a request below or choose an example. Manual filters also work."}</span>
+                <span role="status">{preview||"Enter a request above or choose an example. Manual filters also work."}</span>
               </div>
               <div className="ops-grid search-segments">
                 <label className="field"><span>Buying intent</span><select value={intent} onChange={e=>setIntent(e.target.value)}>{intents.map(v=><option key={v}>{v}</option>)}</select></label>
-                <label className="field"><span>Source limit</span><select value={maxResults} onChange={e=>setMaxResults(Number(e.target.value))}>{Array.from({length:10},(_,i)=><option key={i}>{i+1}</option>)}</select></label>
                 <label className="field"><span>Industry</span><input maxLength={40} placeholder="e.g. Healthcare" value={industry} onChange={e=>setIndustry(e.target.value)}/></label>
                 <label className="field"><span>Location</span><input maxLength={40} value={location} onChange={e=>setLocation(e.target.value)} placeholder="City or region"/></label>
                 <label className="field"><span>Opportunity type</span><select value={opportunityType} onChange={e=>setOpportunityType(e.target.value)}>
@@ -657,12 +665,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
               </div>
               </details>
               {searching&&workspaceId&&<Progress workspace={workspaceId}/>}
-              <div className="discovery-form">
-                <label className="field search-field"><span>What are you looking for?</span><div className="input-with-icon"><Icon name="search" size={18} /><textarea rows={4} value={topic} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. startup hiring for an AI implementation partner" maxLength={158} /></div></label>
-                <label className="field"><span>Market</span><select value={market} onChange={(event) => setMarket(event.target.value as (typeof markets)[number])}>{markets.map((item) => <option key={item}>{item}</option>)}</select></label>
-                <label className="field"><span>Kryntel service</span><select value={service} onChange={(event) => setService(event.target.value as Service)}>{services.map((item) => <option key={item}>{item}</option>)}</select></label>
-              </div>
-              {workspaceId?<Command key={workspaceId} workspace={workspaceId} owner={owner} prompt={query} base={{market,service,growth}} leads={leads} discover={discover} refresh={refresh}
+              {workspaceId?<Command key={workspaceId} workspace={workspaceId} owner={owner} prompt={query} base={{market,service,growth,maxResults}} leads={leads} discover={discover} refresh={refresh}
                 restore={setQuery} inspect={inspectLead}
                 schedule={value=>{setPreset(value);requestAnimationFrame(()=>document.getElementById("schedules")?.scrollIntoView())}}/>:<button className="button button-primary" onClick={()=>setAuthOpen(true)}>Sign in to plan</button>}
               <div className="discovery-disclaimer"><span>i</span><p>Research runs in batches of three. Results depend on evidence and quota. Owners verify the buyer before approval. Keep combined filters within 240 characters. Nothing is sent automatically.</p></div>
@@ -672,7 +675,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
-          {workspaceId && userId && <Operations preset={preset} inspect={inspectLead} growth={growth} checkSource={checkSource} founder={founder} availableProviders={providers.available} view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
+          {workspaceId && userId && <Operations maxResults={maxResults} preset={preset} inspect={inspectLead} growth={growth} checkSource={checkSource} founder={founder} availableProviders={providers.available} view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
 
           {view === "outreach" && (
             <section className="panel pipeline-panel">

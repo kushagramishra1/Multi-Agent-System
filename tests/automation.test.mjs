@@ -62,7 +62,7 @@ test("proposal and call plan use a cited requirement, never the hypothesis",asyn
 
 test("filter review supports Indian cities and bounded dates, rejects injected operations",async()=>{
  const {parseFilters}=await import("../src/lib/filters.mts");
- const base={companyType:"Startup",industry:"Technology",country:"India",service:"AI and machine learning",buyingIntent:"Technology partner",maxResults:5,freshnessDays:30,opportunityType:"Partnership"};
+ const base={companyType:"Startup",industry:"Technology",country:"India",service:"AI and machine learning",buyingIntent:"Technology partner",maxResults:50,freshnessDays:30,opportunityType:"Partnership"};
  for(const location of ["Mumbai","Pune","Bengaluru","Hyderabad","Delhi NCR","Ahmedabad","Chennai"])
    assert.equal(parseFilters({...base,location}).location,location);
  assert.equal(parseFilters({...base,freshnessDays:999}),null);

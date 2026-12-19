@@ -1,3 +1,4 @@
+import { validSourceLimit, defaultSources, sourcePageCount } from "@/lib/source-budget.mts";
 import { settings, type Settings } from "@/lib/command.mts";
 import { options, type Options, type Seller } from "@/lib/growth.mts";
 import { contactInstructions, contactPages, rankedContacts, hasRoute } from "@/lib/contacts.mts";
@@ -27,6 +28,7 @@ type Job = {
   workspace_id: string;
   user_id: string;
   maxResults?: number;
+  sourcePage?: number;
   query: string;
   market: string;
   service: string;
@@ -88,7 +90,7 @@ async function run(job: Job, db?: SupabaseClient) {
   };
   try {
     const growth = options(job.growth ?? {});
-    const originalTarget = growth.target;
+    const config = job.settings ? settings(job.settings) : undefined;
     if (Number.isInteger(job.remaining) && job.remaining! > 0)
       growth.target = Math.min(growth.target, job.remaining!);
     const profile = db
@@ -97,14 +99,14 @@ async function run(job: Job, db?: SupabaseClient) {
     if (profile?.error) throw Error("Profile unavailable");
     await log("Understanding requirements / " + growth.sector + " / target " + growth.target);
     const tools: Tools = {
-      settings: job.settings ? settings(job.settings) : undefined,
+      settings: config,
       observe: db
         ? undefined
         : async (page) => {
             await worker("evidence", job, page);
           },
       growth,
-      batch: db && originalTarget === 20 ? Math.floor((originalTarget - growth.target) / 3) : 0,
+      sourcePage: db ? (job.sourcePage ?? 0) : undefined,
       seller: db ? (profile?.data?.profile ?? {}) : (job.seller ?? {}),
       checkDomain,
       version,
@@ -120,8 +122,11 @@ async function run(job: Job, db?: SupabaseClient) {
       ),
     };
     await log("Search started | " + job.market + " | " + job.service + " | " + job.query);
-    const report = await searchAndQualify(job, await existingBuyers(), tools, (result) =>
-      dispatch("save", result),
+    const report = await searchAndQualify(
+      { ...job, maxResults: job.maxResults ?? config?.maxResults ?? defaultSources },
+      await existingBuyers(),
+      tools,
+      (result) => dispatch("save", result),
     );
     await log("Search finished in " + (Date.now() - started) + " ms").catch(() => {});
     if (
@@ -313,8 +318,12 @@ export async function POST(request: Request) {
     !body.query.trim() ||
     body.query.length > 240 ||
     !buildDiscoverySearch(body.query, body.market, body.service) ||
-    (body.maxResults !== undefined &&
-      (!Number.isInteger(body.maxResults) || body.maxResults < 1 || body.maxResults > 10)) ||
+    (body.maxResults !== undefined && !validSourceLimit(body.maxResults)) ||
+    (body.sourcePage !== undefined &&
+      (!Number.isInteger(body.sourcePage) ||
+        body.sourcePage < 0 ||
+        body.sourcePage >=
+          sourcePageCount(options(body.growth ?? {}), body.maxResults ?? defaultSources))) ||
     typeof body.workspace_id !== "string"
   )
     return Response.json({ error: "Enter a search and select a workspace." }, { status: 400 });

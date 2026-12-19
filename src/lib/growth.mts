@@ -70,6 +70,9 @@ export function sectorQuery(topic: string, sector: Sector, batch = 0) {
             "government vendor empanelment",
             "public institution RFP",
             "ministry request for proposal",
+            "government hospital request for quotation",
+            "public agency open vendor applications",
+            "public utility technology procurement",
           ]
         : [
             "startup seeking external development partner",
@@ -78,6 +81,9 @@ export function sectorQuery(topic: string, sector: Sector, batch = 0) {
             "business expansion digital transformation seeking consultants",
             "outsourcing requirements service provider wanted",
             "startup hiring contract agency partner",
+            "company seeking AI automation implementation provider",
+            "commercial website redesign vendor proposals",
+            "enterprise supplier onboarding software outsourcing",
           ];
     const focus = alternatives[(batch - 1) % alternatives.length];
     return (

@@ -3,7 +3,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { settings, type Settings } from "@/lib/command.mts";
 import { options, type Options } from "@/lib/growth.mts";
 import { markets, services } from "@/lib/services";
-import { DiscoveryControls } from "./growth";
+import { DiscoveryControls, SourceLimit } from "./growth";
 import type { Entry } from "./operations";
 
 type Search = {
@@ -48,6 +48,7 @@ export function Schedules({
   workspace,
   user,
   base,
+  maxResults,
   providers,
   events,
   preset,
@@ -56,6 +57,7 @@ export function Schedules({
 }: {
   workspace: string;
   user: string;
+  maxResults: number;
   base: Pick<Search, "market" | "service" | "growth" | "query">;
   providers: string[];
   events: Entry[];
@@ -76,7 +78,7 @@ export function Schedules({
     name: "",
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     local_time: "09:00",
-    settings: settings(),
+    settings: settings({ maxResults }),
     ...base,
     ...override,
   };
@@ -265,6 +267,15 @@ export function Schedules({
           </select>
         </label>
       </div>
+      <SourceLimit
+        label="Scheduled source limit"
+        value={f.maxResults}
+        onChange={(maxResults) => filter({ maxResults })}
+      />
+      <p>
+        Each scheduled query can return up to 10 sources. The query limit and provider quotas may
+        reduce this total.
+      </p>
       <DiscoveryControls value={form.growth} change={(growth) => change({ growth })} />
       <div className="ops-grid">
         {(

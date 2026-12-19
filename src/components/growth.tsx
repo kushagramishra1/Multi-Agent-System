@@ -1,3 +1,4 @@
+import { sourceLimits, defaultSources } from "@/lib/source-budget.mts";
 import { useEffect, useState } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
 import { fields, type Seller, type Options, type evaluate } from "@/lib/growth.mts";
@@ -82,6 +83,29 @@ export function SellerForm({ workspace }: { workspace: string }) {
         </form>
       )}
     </details>
+  );
+}
+
+export function SourceLimit({
+  value = defaultSources,
+  onChange,
+  label = "Source limit",
+}: {
+  value?: number;
+  onChange: (limit: number) => void;
+  label?: string;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {sourceLimits.map((n) => (
+          <option value={n} key={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

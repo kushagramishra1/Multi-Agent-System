@@ -1,3 +1,4 @@
+import {providerPageSize} from "./source-budget.mts";
 import {sectorOf,type Sector} from "./growth.mts";
 import { sourceKey } from "./evidence.mts";
 import { assess, matchesRequest } from "./signals.mts";
@@ -87,7 +88,7 @@ export async function searchWeb(search: SearchInput, market: string, provider = 
   const days=requested>0 && requested<=365?requested:recent?30:0;
   const since=days?new Date(Date.now()-days*86400000).toISOString():null;
   const tavily = provider === "Tavily";
-  const limit=Number.isInteger(search.limit)?Math.max(1,Math.min(10,search.limit!)):10;
+  const limit=Number.isInteger(search.limit)?Math.max(1,Math.min(providerPageSize,search.limit!)):providerPageSize;
   if (tavily) {
     const payload = await request(provider, "https://api.tavily.com/search", { Authorization: "Bearer " + process.env.TAVILY_API_KEY!.trim() }, {
       query: search.query, topic: "general", search_depth: "basic", max_results: limit,
@@ -100,7 +101,7 @@ export async function searchWeb(search: SearchInput, market: string, provider = 
     const payload=await request("Exa","https://api.exa.ai/search",{"x-api-key":process.env.EXA_API_KEY!.trim()},{
       query: search.query, type: "auto",
       ...(since ? {startPublishedDate:since} : {}),
-      ...(limit<10 ? {numResults:limit} : {}),
+      ...(limit<providerPageSize ? {numResults:limit} : {}),
       objective: (search.discovery?.sector==="private"?"Find first-party requests for external vendors from commercial buyers. Exclude public procurement, vendors and directories.":objectives[search.purpose ?? "discovery"]) + " Target market: " + market +
         (search.purpose==="company" && search.signal
           ? " Check this unverified public quotation: " + JSON.stringify(search.signal.slice(0,500)) : ""),

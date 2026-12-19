@@ -29,6 +29,7 @@ type Lead = {
 };
 type Props = {
   preset?:Preset; inspect:(id:string)=>void;
+  maxResults:number;
   growth:import("@/lib/growth.mts").Options;
   view: string;
   events: Entry[];
@@ -93,7 +94,7 @@ export function Operations({
   availableProviders,
   leads,
   drafts,
-  query, growth,preset,inspect,
+  query, growth,maxResults,preset,inspect,
   market,
   service,
   refresh,
@@ -197,7 +198,7 @@ export function Operations({
             ×
           </button>
         )}
-        {!activity&&view==="discovery"&&owner&&<Schedules key={preset?.token??workspace} workspace={workspace} user={user} providers={availableProviders} base={{query,growth,market,service}} preset={preset} events={events} inspect={inspect} refresh={refresh}/>}
+        {!activity&&view==="discovery"&&owner&&<Schedules key={preset?.token??workspace} workspace={workspace} user={user} providers={availableProviders} maxResults={maxResults} base={{query,growth,market,service}} preset={preset} events={events} inspect={inspect} refresh={refresh}/>}
         {message && (
           <p role="status" className="notice">
             {message}

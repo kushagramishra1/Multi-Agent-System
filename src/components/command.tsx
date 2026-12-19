@@ -7,7 +7,8 @@ import type { Lead } from "./dashboard";
 import type { Preset } from "./schedules";
 import type { DiscoveryReport } from "@/lib/agents.mts";
 import type { Options } from "@/lib/growth.mts";
-import { DiscoveryControls } from "./growth";
+import { defaultSources } from "@/lib/source-budget.mts";
+import { DiscoveryControls, SourceLimit } from "./growth";
 
 export type Plan = ReturnType<typeof interpret> & { selected?: string[] };
 type Result = { id?: string; url?: string; name: string; detail: string; failed?: boolean };
@@ -38,7 +39,7 @@ export function Command({
 }: {
   workspace: string;
   prompt: string;
-  base: { market: string; service: string; growth: Options };
+  base: { market: string; service: string; growth: Options; maxResults: number };
   leads: Lead[];
   discover: (
     p: Plan,
@@ -132,6 +133,10 @@ export function Command({
               plan.action = suggestion.action;
               plan.steps = steps[plan.action];
             }
+            if (plan.action === "Discovery") {
+              if (markets.includes(suggestion.country)) plan.market = suggestion.country;
+              if (services.includes(suggestion.service)) plan.service = suggestion.service;
+            }
             for (const key of ["area", "industry", "signals"] as const)
               if (suggestion[key]) plan.filters[key] = suggestion[key];
           } else warn("Using local interpretation. Check the objective and filters.");
@@ -148,7 +153,7 @@ export function Command({
       if (plan.follow && prior)
         plan.volume = Number(prompt.match(/top (\d+)/i)?.[1]) || prior.results.length;
       const scope = plan.follow ? (prior?.results.flatMap((r) => resolve(r) ?? []) ?? []) : leads;
-      plan.selected = selectTargets(plan, scope);
+      plan.selected = plan.action === "Discovery" ? [] : selectTargets(plan, scope);
       const t: Task = {
         id: crypto.randomUUID(),
         prompt,
@@ -206,7 +211,7 @@ export function Command({
           async (batch) => {
             t = {
               ...t,
-              stage: "Saved batch",
+              stage: batch.sources.length + " sources reviewed",
               results: [
                 ...previous,
                 ...batch.outcomes.map((row) => ({
@@ -279,14 +284,12 @@ export function Command({
               const out = await response.json();
               if (!response.ok) throw Error(out.error || "Request failed");
               if (draft) {
-                const { error } = await db
-                  .from("outreach_drafts")
-                  .insert({
-                    workspace_id: workspace,
-                    lead_id: id,
-                    subject: out.subject,
-                    body: out.body,
-                  });
+                const { error } = await db.from("outreach_drafts").insert({
+                  workspace_id: workspace,
+                  lead_id: id,
+                  subject: out.subject,
+                  body: out.body,
+                });
                 if (error) throw Error(error.message);
                 row.detail = "Draft saved for review";
               } else
@@ -414,6 +417,11 @@ export function Command({
                       ))}
                     </select>
                   </label>
+                  <SourceLimit
+                    label="Plan source limit"
+                    value={p.filters.maxResults}
+                    onChange={(maxResults) => patch({ filters: { ...p.filters, maxResults } })}
+                  />
                   <DiscoveryControls value={p.growth} change={(growth) => patch({ growth })} />
                 </>
               )}
@@ -449,6 +457,7 @@ export function Command({
                 p.market,
                 p.service,
                 p.growth.sector,
+                "Up to " + (p.filters.maxResults ?? defaultSources) + " sources",
                 p.filters.area,
                 p.filters.industry,
                 p.filters.signals,
