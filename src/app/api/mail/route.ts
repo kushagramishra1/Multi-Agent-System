@@ -1,3 +1,7 @@
+import {flags} from "@/lib/v3/config.mts";
+import {deliver} from "@/lib/v3/delivery";
+import {service,ensure} from "@/lib/v3/runtime";
+import {classifyReply} from "@/lib/v3/mail.mts";
 import {verifyBearerUser} from "@/lib/server-auth";
 import {mailRecord,openSeal,seal} from "@/lib/mail.mts";
 import {businessEmail,displayContact} from "@/lib/contacts.mts";
@@ -21,8 +25,12 @@ export async function POST(request:Request){
  const auth=await verifyBearerUser(request);
  if(!("db" in auth))return fail(auth.error,auth.status);
  const db=auth.db;
- const {lead,workspace,action,code,state,days}=await request.json().catch(()=>null)??{};
+ const features=flags();
+ const {lead,workspace,action,code,state,days,sendGrant,envelope}=await request.json().catch(()=>null)??{};
  if(typeof lead!=="string"||typeof workspace!=="string"||!(/^[\da-f-]{36}$/i.test(lead)&&/^[\da-f-]{36}$/i.test(workspace)))return fail("Select a lead");
+ const delivery=["approveEnvelope","dispatch"].includes(action);
+ const canSend=features.EMAIL_SENDING&&features.INBOX_SYNC&&!!process.env.SUPABASE_SERVICE_ROLE_KEY;
+ if((delivery||sendGrant)&&!canSend)return fail("Sending disabled");
  const founder=await db.rpc("is_founder",{w:workspace});
  if(founder.data!==true)return fail("Founder access required",403);
  const ids={user_id:auth.userId,workspace_id:workspace,lead_id:lead};
@@ -40,7 +48,8 @@ export async function POST(request:Request){
   if(action==="status"){
    const history=await db.from("mail_events").select("thread_id,happened_at,suggestion").match(ids).order("created_at",{ascending:false}).limit(15);
    if(history.error)throw Error();
-   return Response.json({connected:!!row,paused:row?.paused,history:history.data,message:row?(row.paused?"Paused":"Connected")+" · Last sync "+(row.synced_at??"Never"):"Disconnected"});
+   const sender=row&&canSend?openSeal(row.sealed,key,scope).sender:undefined;
+   return Response.json({canSend,sender,connected:!!row,paused:row?.paused,history:history.data,message:row?(row.paused?"Paused":"Connected")+" · Last sync "+(row.synced_at??"Never"):"Disconnected"});
   }
   if(action==="disconnect"&&row){
    const {refresh}=openSeal(row.sealed,key,scope);
@@ -58,8 +67,9 @@ export async function POST(request:Request){
   if(!email||!contact?.detail.includes(" | Permission - confirmed | "))return fail("Verify a published business email and channel permission first.");
   if(action==="authorize"&&!row&&[7,30].includes(days)){
    const verifier=randomBytes(48).toString("base64url");
-   const state=seal({email,days,verifier,expires:Date.now()+600000},key,scope+":oauth");
-   const params=new URLSearchParams({client_id,redirect_uri,response_type:"code",access_type:"offline",prompt:"consent",scope:permission,state,
+   const requested=sendGrant===true?permission+" https://www.googleapis.com/auth/gmail.send":permission;
+   const state=seal({email,days,requested,verifier,expires:Date.now()+600000},key,scope+":oauth");
+   const params=new URLSearchParams({client_id,redirect_uri,response_type:"code",access_type:"offline",prompt:"consent",scope:requested,state,
     code_challenge:createHash("sha256").update(verifier).digest("base64url"),code_challenge_method:"S256"});
    return Response.json({state,url:"https://accounts.google.com/o/oauth2/v2/auth?"+params});
   }
@@ -67,15 +77,21 @@ export async function POST(request:Request){
    const grant=openSeal(state,key,scope+":oauth");
    if(grant.email!==email||grant.expires<Date.now())return fail("Start authorization again");
    const result=await token({grant_type:"authorization_code",code,redirect_uri,code_verifier:grant.verifier});
-   if(!result.refresh_token||result.scope!==permission)throw Error();
-   const sealed=seal({email,refresh:result.refresh_token,days:grant.days},key,scope);
+   const requested=grant.requested??permission;
+   if(!result.refresh_token||result.scope.split(" ").sort().join(" ")!==requested.split(" ").sort().join(" "))throw Error();
+   const sends=requested!==permission;
+   if(sends&&!canSend)throw Error();
+   const sender=sends?(await google("https://gmail.googleapis.com/gmail/v1/users/me/profile",{headers:{Authorization:"Bearer "+result.access_token}})).emailAddress:undefined;
+   const sealed=seal({email,sender,refresh:result.refresh_token,days:grant.days},key,scope);
    if((await connections().insert({...ids,sealed})).error)throw Error();
    return Response.json({message:"Connected"});
   }
-  if(action!=="sync"||!row||row.paused)return fail("Connection inactive");
+  if((action!=="sync"&&!delivery)||!row||row.paused)return fail("Connection inactive");
   const grant=openSeal(row.sealed,key,scope);
   if(email!==grant.email)return fail("Recipient changed. Disconnect and authorize again.");
   const access=await token({grant_type:"refresh_token",refresh_token:grant.refresh});
+  if(delivery&&envelope?.step>0&&grant.days!==30)return fail("Follow-ups require consent for a 30-day lookback.");
+  if(delivery&&(!grant.sender||grant.sender!==(await google("https://gmail.googleapis.com/gmail/v1/users/me/profile",{headers:{Authorization:"Bearer "+access.access_token}})).emailAddress))return fail("Reconnect with explicit sending permission.");
   const messages=(suffix:string)=>google("https://gmail.googleapis.com/gmail/v1/users/me/messages"+suffix,{headers:{Authorization:"Bearer "+access.access_token}});
   const query=new URLSearchParams({q:"{from:"+email+" to:"+email+"} newer_than:"+grant.days+"d",maxResults:"25"});
   const list=await messages("?"+query);
@@ -83,15 +99,25 @@ export async function POST(request:Request){
   for(const item of list.messages??[]){
     const message=await messages("/"+encodeURIComponent(item.id)+"?format=full&fields=id,threadId,labelIds,internalDate,snippet,payload(headers)");
     const event=mailRecord(message,email);
-    if(event)rows.push({...ids,...event});
+    if(event){
+     rows.push({...ids,...event});
+     if(features.INBOX_SYNC&&event.suggestion!=="Outbound"&&process.env.SUPABASE_SERVICE_ROLE_KEY){
+      const reply=classifyReply(message.snippet??"");
+      const admin=service();
+      if(reply.suppress)ensure(await admin.from("v3_suppression").upsert({workspace_id:workspace,recipient:email.toLowerCase(),reason:reply.category}));
+      ensure(await admin.from("v3_outbox").update({state:"stopped",updated_at:new Date().toISOString()}).match({workspace_id:workspace,lead_id:lead,state:"approved"}));
+      ensure(await admin.from("v3_replies").upsert({...ids,message_id:event.message_id,thread_id:event.thread_id,classification:reply},{ignoreDuplicates:true}));
+     }
+    }
   }
   if(!list.nextPageToken)rows.push({...ids,message_id:randomUUID(),thread_id:"-",happened_at:new Date().toISOString(),suggestion:"Sync"});
   if(rows.length&&(await db.from("mail_events").upsert(rows,{ignoreDuplicates:true})).error)throw Error();
   if(list.nextPageToken)throw Error();
   if((await connections().update({synced_at:new Date().toISOString()}).match(ids).eq("paused",false)).error)throw Error();
+  if(delivery)return await deliver(db,ids,action,envelope,access.access_token,email,grant.sender);
   return Response.json({message:"Sync complete"});
  }catch{
-  if(row&&action==="sync")await connections().update({paused:true}).match(ids);
+  if(row&&(action==="sync"||delivery))await connections().update({paused:true}).match(ids);
   return fail("Mailbox operation incomplete. Check the 25-message limit and Google grant before reconnecting.",502);
  }
 }

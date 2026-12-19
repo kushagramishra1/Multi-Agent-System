@@ -1,10 +1,11 @@
 import { sourceLimits, defaultSources } from "@/lib/source-budget.mts";
 import { useEffect, useState } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
+import {profileFields} from "@/lib/v3/plan.mts";
 import { fields, type Seller, type Options, type evaluate } from "@/lib/growth.mts";
 import { services } from "@/lib/services";
 
-export function SellerForm({ workspace }: { workspace: string }) {
+export function SellerForm({ workspace,v3 }: { workspace: string;v3:boolean }) {
   const [profile, set] = useState<Seller | null>(null);
   const [message, status] = useState("Loading owner settings...");
   useEffect(() => {
@@ -39,10 +40,10 @@ export function SellerForm({ workspace }: { workspace: string }) {
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            const profile = Object.fromEntries(new FormData(e.currentTarget));
+            const updated = {...profile,...Object.fromEntries(new FormData(e.currentTarget))};
             const { error } = await getSupabaseClient()!
               .from("seller_profiles")
-              .upsert({ workspace_id: workspace, profile });
+              .upsert({ workspace_id: workspace, profile:updated });
             status(
               error
                 ? "Save failed. Check owner access and profile size."
@@ -50,7 +51,7 @@ export function SellerForm({ workspace }: { workspace: string }) {
             );
           }}
         >
-          {fields.map((key) => (
+          {(v3?[...fields,...profileFields]:fields).map((key) => (
             <label className="field" key={key}>
               {key}
               {key === "Services" ? (

@@ -538,7 +538,7 @@ export async function orchestrate(
   return processBuyer(buyers[0], query, market, service, tools);
 }
 
-async function processBuyer(
+export async function processBuyer(
   lead: Discovery,
   query: string,
   market: string,

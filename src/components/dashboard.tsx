@@ -1,5 +1,6 @@
 "use client";
 
+import {Acquisition} from "./acquisition";
 import { ContactDetails } from "./contact-details";
 import { displayContact } from "@/lib/contacts.mts";
 import { DiscoveryResults } from "./discovery-results";
@@ -153,7 +154,7 @@ function MetricCard({
   );
 }
 
-type Providers = { available:string[]; version:"v1"|"v2"; search: string | null; ai: string | null };
+type Providers = { v3:import("@/lib/v3/config.mts").Flags; available:string[]; version:"v1"|"v2"; search: string | null; ai: string | null };
 type Suggestion = NonNullable<ReturnType<typeof import("@/lib/review.mts").validateReview>> & {intelligence: Intelligence;sources:Record<string,string>};
 
 export function Dashboard({ providers }: { providers: Providers }) {
@@ -604,7 +605,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
 
   return (
     <>
-    <Crm reviews={reviews} view={view} go={v=>{setView(v);setHandoff("");setDraftSaved(false);setDataError("");setActivity(null)}} leads={leads} drafts={drafts} events={events} workspace={workspaceId} email={user?.email} loading={dataLoading||authLoading}
+    <Crm v3={providers.v3.enabled} reviews={reviews} view={view} go={v=>{setView(v);setHandoff("");setDraftSaved(false);setDataError("");setActivity(null)}} leads={leads} drafts={drafts} events={events} workspace={workspaceId} email={user?.email} loading={dataLoading||authLoading}
       refresh={refresh} auth={()=>user?signOut():setAuthOpen(true)} review={openQualification} draft={openDraft}
       activity={(id,kind)=>setActivity({id,kind})}
       alerts={<>
@@ -630,6 +631,8 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           {workspaceId && userId && view === "reports" &&
             <UsageSummary userId={userId} refresh={usageRefresh} providers={providers} />}
 
+          {workspaceId && founder && providers.v3.enabled && ["reports","discovery","outreach","opportunities"].includes(view) &&
+            <Acquisition key={workspaceId} workspace={workspaceId} flags={providers.v3} view={view} leads={leads} drafts={drafts} events={events} refresh={refresh} review={openQualification}/>}
           {view === "discovery" && (
             <section className="discovery-card">
               <div className="section-heading discovery-heading">
@@ -688,7 +691,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
 
           {view === "outreach" && (
             <section className="panel pipeline-panel">
-              <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Review Inbox</h2><p>All drafts require human review. External sending is not enabled.</p></div></div></div>
+              <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Review Inbox</h2><p>{providers.v3.EMAIL_SENDING?"Review every message. Gmail requires separate approval.":"All drafts require human review. External sending is not enabled."}</p></div></div></div>
               {user && !dataLoading && !loadError && suggestions.length > 0 && <div className="draft-list">
                 <p>Suggested drafts are unsaved. Potential reflects fit and recorded activity. Only logged outcomes confirm meetings and sales.</p>
                 {suggestions.map(l => {

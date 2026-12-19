@@ -23,6 +23,7 @@ create index v3_due on public.v3_jobs(workspace_id,run_id,state,due);
 create table public.v3_usage(
  workspace_id uuid not null references public.workspaces, provider text not null,
  day date not null default (now() at time zone 'utc')::date, calls integer not null default 0,
+ last_success timestamptz,last_error text,rate_limited boolean not null default false,
  created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
  primary key(workspace_id,provider,day)
 );

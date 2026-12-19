@@ -1347,3 +1347,13 @@ body {
 .prompt-search p { font-size: 13px; line-height: 1.5; margin: 8px 0 16px; }
 .crm-shell .prompt-search .ops-grid.search-segments { margin: 0; grid-template-columns: 1fr 1.5fr 1fr; }
 @media (max-width:700px){ .crm-shell .prompt-search .ops-grid.search-segments {grid-template-columns: minmax(0,1fr)} }
+.acquisition { display:grid; gap:14px; min-width:0; overflow-wrap:anywhere; margin-bottom:16px; }
+.acquisition fieldset { min-width:0; border:1px solid var(--line); padding:16px; border-radius:12px; }
+.acquisition .campaign-fields,.campaign-board { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; }
+.acquisition .field,.campaign-board>div { min-width:0; }
+.acquisition select,.acquisition textarea,.acquisition input:not([type=checkbox]) { max-width:100%; border:1px solid var(--line); border-radius:8px; padding:9px; background:white; }
+.acquisition p { font-size:13px; line-height:1.55; margin:7px 0; }
+.acquisition .crm-link { margin:5px 12px 5px 0; }
+.acquisition summary { cursor:pointer; font-weight:600; color:var(--accent); }
+.acquisition article { margin-top:10px; }
+.acquisition .draft-actions { flex-wrap:wrap; }

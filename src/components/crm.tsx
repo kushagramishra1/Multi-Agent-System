@@ -161,6 +161,7 @@ type Props = {
   go: (v: View) => void;
   leads: Lead[];
   drafts: Draft[];
+  v3: boolean;
   reviews: Reviews;
   events: Entry[];
   workspace: string | null;
@@ -180,6 +181,7 @@ export function Crm({
   leads,
   drafts,
   reviews,
+  v3,
   events,
   workspace,
   email,
@@ -718,7 +720,7 @@ export function Crm({
                   <X size={18} />
                 </button>
               </header>
-              {workspace&&<SellerForm key={workspace} workspace={workspace}/>}<h2>Accent color</h2>
+              {workspace&&<SellerForm v3={v3} key={workspace} workspace={workspace}/>}<h2>Accent color</h2>
               <div>
                 {accents.map((accent) => (
                   <button
