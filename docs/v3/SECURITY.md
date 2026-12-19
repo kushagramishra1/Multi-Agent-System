@@ -1,0 +1,7 @@
+# Security review
+
+Authenticated V3 requests verify Supabase identity, ownership and founder status. The browser cannot write V3 tables directly. The worker selects a current founder-owned recurring run with a restricted function. Every service client call must carry verified scope. A leaked service role bypasses RLS. Keep credentials exclusively on the server, restrict logs and rotate compromised keys. Google grants use the existing scoped authenticated encryption, PKCE and expiring state. Inbox classification stays local.
+
+External content is inert text. The HTML reader avoids redirects, limits response bytes, honors robots restrictions and pins a public address. Operator-supplied infrastructure must be trusted. Use an outbound network policy too. Only approved public sources may be processed. Restricted personal data must not enter campaign prompts. Contact review, review history, source freshness, provider status, permission and suppression must precede delivery. Emergency stop adds a workspace block. Suppression entries should survive deletions. Do not remove a hold without reviewing the evidence.
+
+Review all exports before sharing. CSV fields are quoted and formula prefixes escaped. Retention, deletion requests, complaint handling, suppression across channels and user offboarding require operator procedures. Automatic erasure and independent production security review remain open. Disabling V3 cannot revoke existing Google grants. Revoke them explicitly. No external AI receives mailbox snippets through V3.
