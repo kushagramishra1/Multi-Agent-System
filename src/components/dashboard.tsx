@@ -5,6 +5,7 @@ import { displayContact } from "@/lib/contacts.mts";
 import { DiscoveryResults } from "./discovery-results";
 import { outreachReady, type DiscoveryReport } from "@/lib/agents.mts";
 import {Crm,type View} from "./crm";
+import {prospectReviews} from "@/lib/prospect.mts";
 import {estimate} from "@/lib/conversion.mts";
 import {Command,type Plan} from "./command";
 import type {Preset} from "./schedules";
@@ -17,7 +18,7 @@ import { ready } from "@/lib/grounded.mts";
 import { intents,parseFilters } from "@/lib/filters.mts";
 import { qualificationCriteria, qualificationScoreFor,priority,rubrics } from "@/lib/qualification.mts";
 import { sourceKey, sourceMentionsCompany } from "@/lib/evidence.mts";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { AuthDialog } from "./auth-dialog";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -219,8 +220,11 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [events,setEvents]=useState<Entry[]>([]);
   const [activity,setActivity]=useState<{id:string;kind:string}|null>(null);
   function refresh(){setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}
+  const reviews = useMemo(() => prospectReviews(leads, drafts, events), [leads, drafts, events]);
+  const suggestions = leads.filter(l => reviews.get(l.id)?.preview);
   function openDraft(lead:Lead){
-    setSelectedLead(lead);setFormat("Email");setDraftSubject(lead.intelligence?.preview?.subject??"");setDraftBody(lead.intelligence?.preview?.body??"");setDraftError("");setDraftSaved(false)
+    const preview = reviews.get(lead.id)?.preview;
+    setSelectedLead(lead);setFormat("Email");setDraftSubject(preview?.subject??"");setDraftBody(preview?.body??"");setDraftError("");setDraftSaved(false)
   }
   const [topic, setQuery] = useState("");
   const [location,setLocation]=useState("");
@@ -304,7 +308,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       if (!membership.data) throw new Error("No workspace is linked to this account. Contact your administrator.");
 
       const id = membership.data.workspace_id as string;
-      async function loadRows(table:"leads"|"outreach_drafts") {
+      async function loadRows(table:"leads"|"outreach_drafts"|"activity") {
         const rows=[];
         for(let i=0; ; i+=500){
           const result=await client.from(table).select("*").eq("workspace_id",id)
@@ -314,14 +318,15 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           if(result.data.length<500) return rows;
         }
       }
-      const [leadRows, draftRows, founderResult] = await Promise.all([
-        loadRows("leads"),loadRows("outreach_drafts"),
+      const [leadRows, draftRows, activityRows, founderResult] = await Promise.all([
+        loadRows("leads"),loadRows("outreach_drafts"),loadRows("activity"),
         client.rpc("is_founder",{w:id}).abortSignal(signal),
       ]);
       if (signal.aborted) return;
       setFounder(founderResult.data===true);
       setOwner(membership.data.role === "owner");
       setWorkspaceId(id);
+      setEvents(activityRows as Entry[]);
       setLeads(leadRows as Lead[]);
       setDrafts(draftRows as Draft[]);
     }
@@ -394,10 +399,14 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   }
 
   function conversionDetails(lead:Lead) {
-    if(!lead.intelligence?.growth)return null;
-    return <details><summary>Conversion estimates / CRM cohort v1</summary>
+    const review = reviews.get(lead.id);
+    if (!review) return null;
+    return <>
+      <p><strong>Meeting potential</strong> {review.meeting} / <strong>Sale potential</strong> {review.sale}</p>
+      <p>{review.reason}</p>
+      {lead.intelligence?.growth && <details><summary>Historical conversion rates for similar leads</summary>
       {estimate(lead,leads,events).map(line=><p key={line}>{line}</p>)}
-    </details>;
+    </details>}</>;
   }
 
   async function canUseDraft(draft:Draft,recipient:string){
@@ -595,7 +604,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
 
   return (
     <>
-    <Crm view={view} go={v=>{setView(v);setHandoff("");setDraftSaved(false);setDataError("");setActivity(null)}} leads={leads} drafts={drafts} events={events} workspace={workspaceId} email={user?.email} loading={dataLoading||authLoading}
+    <Crm reviews={reviews} view={view} go={v=>{setView(v);setHandoff("");setDraftSaved(false);setDataError("");setActivity(null)}} leads={leads} drafts={drafts} events={events} workspace={workspaceId} email={user?.email} loading={dataLoading||authLoading}
       refresh={refresh} auth={()=>user?signOut():setAuthOpen(true)} review={openQualification} draft={openDraft}
       activity={(id,kind)=>setActivity({id,kind})}
       alerts={<>
@@ -675,26 +684,31 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
-          {workspaceId && userId && <Operations maxResults={maxResults} preset={preset} inspect={inspectLead} growth={growth} checkSource={checkSource} founder={founder} availableProviders={providers.available} view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
+          {workspaceId && userId && <Operations maxResults={maxResults} preset={preset} inspect={inspectLead} growth={growth} checkSource={checkSource} founder={founder} availableProviders={providers.available} view={view} events={events} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
 
           {view === "outreach" && (
             <section className="panel pipeline-panel">
               <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Review Inbox</h2><p>All drafts require human review. External sending is not enabled.</p></div></div></div>
-              {leads.filter(l=>l.intelligence?.preview&&!drafts.some(d=>d.lead_id===l.id)&&!events.some(e=>e.lead_id===l.id&&["Preview rejected","Negative reply","Contact rejected","Mailbox hold","Sent","Lost","Won"].includes(e.kind))).map(l=><article className="draft-card" key={l.id}>
-                <strong>{l.company_name} / Pending owner review</strong>
+              {user && !dataLoading && !loadError && suggestions.length > 0 && <div className="draft-list">
+                <p>Suggested drafts are unsaved. Potential reflects fit and recorded activity. Only logged outcomes confirm meetings and sales.</p>
+                {suggestions.map(l => {
+                  const review = reviews.get(l.id)!;
+                  const editable = !review.procurement && ready(l) && outreachReady(l.research_facts,l.lead_score,l.score_reasons);
+                  return <article className="draft-card" key={l.id}>
+                <strong>{l.company_name} / {review.procurement ? "Procurement enquiry for review only" : "Suggested draft"}</strong>
                 <Assessment info={l.intelligence} />{conversionDetails(l)}
-                <ContactDetails info={l.intelligence}/>
-                <h3>{l.intelligence?.preview?.subject}</h3><p className="draft-body">{l.intelligence?.preview?.body}</p>
-                <button className="button button-outline" onClick={()=>ready(l)?openDraft(l):openQualification(l)}>{ready(l)?"Edit draft":"Verify opportunity"}</button>
+                <ContactDetails info={l.intelligence} event={review.contact}/>
+                <h3>{review.preview?.subject}</h3><p className="draft-body">{review.preview?.body}</p>
+                <button className="button button-outline" onClick={()=>editable?openDraft(l):openQualification(l)}>{editable?"Edit draft":review.procurement?"Review requirements":"Verify opportunity"}</button>
                 <button className="crm-link" onClick={async()=>{const result=await supabase?.rpc("record_outcome",{w:workspaceId,l:l.id,k:"Preview rejected",note:"Preview rejected"});if(result?.error)setDataError("Unable to reject preview");else refresh()}}>Reject preview</button>
-              </article>)}
-              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 && !leads.some(l=>l.intelligence?.preview) ? <EmptyState title="No drafts yet" text="Verify a qualified buyer and open the draft editor." action={() => setView("discovery")} actionLabel="Open discovery" /> : <div className="draft-list">{drafts.map((draft) => {
+              </article>})}</div>}
+              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 && suggestions.length === 0 ? <EmptyState title="No drafts yet" text="Check for an active opportunity with a business contact and no prior outreach or holds." action={() => setView("contacts")} actionLabel="Review contacts" /> : <div className="draft-list">{drafts.map((draft) => {
                 const linkedLead = leads.find((lead) => lead.id === draft.lead_id);
                 const verification=events.find(row=>row.lead_id===draft.lead_id && row.kind.startsWith("Contact "));
                 const recipient=displayContact(linkedLead?.intelligence,verification);
                 const hold=events.some(row=>row.lead_id===draft.lead_id&&row.kind==="Mailbox hold");
                 const eligible=!hold && linkedLead && !draft.superseded && draft.revision===linkedLead.revision && ready(linkedLead) && outreachReady(linkedLead.research_facts,linkedLead.lead_score,linkedLead.score_reasons) && !["won","lost"].includes(linkedLead.status);
-                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<><Assessment info={linkedLead.intelligence}/><ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
+                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<><Assessment info={linkedLead.intelligence}/>{conversionDetails(linkedLead)}<ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
                   {eligible && draft.status === "approved" && <div className="draft-actions">
                     {recipient.verified && draft.approved_contact && draft.approved_contact===verification?.id ? <>
                       <button className="button button-outline" onClick={async()=>{if(verification&&await canUseDraft(draft,verification.id)){

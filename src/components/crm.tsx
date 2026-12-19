@@ -33,6 +33,7 @@ import {
   ArrowDownUp,
 } from "lucide-react";
 import { ContactDetails } from "./contact-details";
+import type { Reviews } from "@/lib/prospect.mts";
 import { displayContact, hasRoute } from "@/lib/contacts.mts";
 import { AgentArt } from "./agent-art";
 import type { Lead, Draft } from "./dashboard";
@@ -160,6 +161,7 @@ type Props = {
   go: (v: View) => void;
   leads: Lead[];
   drafts: Draft[];
+  reviews: Reviews;
   events: Entry[];
   workspace: string | null;
   email?: string;
@@ -177,6 +179,7 @@ export function Crm({
   go,
   leads,
   drafts,
+  reviews,
   events,
   workspace,
   email,
@@ -391,7 +394,7 @@ export function Crm({
     companies: leads.length,
     contacts: contacts.length,
     saved: pinned.length,
-    outreach: drafts.length,
+    outreach: drafts.length + [...reviews.values()].filter(r => r.preview).length,
     followups: reminders.length,
   };
   const [title, , subtitle] = screens[view];
@@ -979,6 +982,7 @@ export function Crm({
                         </button>
                       </th>
                       <th>{view === "contacts" ? "Verification" : "Stage"}</th>
+                      {view === "contacts" && <th>Potential</th>}
                       <th>{view === "followups" ? "Due" : "Deadline"}</th>
                       <th>Action</th>
                     </tr>
@@ -988,6 +992,7 @@ export function Crm({
                       .slice(0, limit)
                       .map(({ l, reminder, contact, deadline }) => {
                         const route = displayContact(l.intelligence, contact);
+                        const reviewInfo = reviews.get(l.id);
                         const primary =
                           reminder?.detail ||
                           (view === "contacts"
@@ -1128,6 +1133,12 @@ export function Crm({
                                   : label(l.status)}
                               </span>
                             </td>
+                            {view === "contacts" && <td data-label="Potential">
+                              <details>
+                                <summary style={{cursor:"pointer"}}>Meeting {reviewInfo?.meeting}<br/>Sale {reviewInfo?.sale}</summary>
+                                <small>{reviewInfo?.reason}</small>
+                              </details>
+                            </td>}
                             <td data-label={reminder ? "Due" : "Deadline"}>
                               {reminder?.due
                                 ? pretty(reminder.due)
