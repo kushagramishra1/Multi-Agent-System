@@ -1,9 +1,6 @@
-import {
-  contactInstructions,
-  contactPages,
-  rankedContacts,
-  hasRoute,
-} from "@/lib/contacts.mts";
+import { settings, type Settings } from "@/lib/command.mts";
+import { options, type Options, type Seller } from "@/lib/growth.mts";
+import { contactInstructions, contactPages, rankedContacts, hasRoute } from "@/lib/contacts.mts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { checkDomain } from "@/lib/domain-check.mts";
 import { verifyBearerUser, reserveCall } from "@/lib/server-auth";
@@ -14,22 +11,22 @@ import {
   qualifyOpportunity,
   type Tools,
 } from "@/lib/agents.mts";
-import {
-  providerFailure,
-  ProviderError,
-  providers,
-  sessionProviders,
-} from "@/lib/providers.mts";
+import { providerFailure, ProviderError, providers, sessionProviders } from "@/lib/providers.mts";
 
 import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
 export const maxDuration = 240;
+const version = process.env.QUALIFICATION_VERSION === "v1" ? "v1" : "v2";
 type Job = {
+  settings?: Settings;
+  growth?: Options;
+  seller?: Seller;
+  remaining?: number;
   id?: string;
   last_run?: string;
   providers?: string[];
   workspace_id: string;
   user_id: string;
-  maxResults?:number;
+  maxResults?: number;
   query: string;
   market: string;
   service: string;
@@ -47,15 +44,15 @@ async function worker(op: string, job?: Job, p: object = {}) {
     claimed: job?.last_run ?? null,
     p,
   });
-  if (error) { console.warn("campaign_rpc",op,error.code); throw Error("Worker unavailable"); }
+  if (error) {
+    console.warn("campaign_rpc", op, error.code);
+    throw Error("Worker unavailable");
+  }
   return data;
 }
 async function run(job: Job, db?: SupabaseClient) {
   const w = job.workspace_id;
-  async function dispatch(
-    op: "quota" | "save" | "log",
-    p: Record<string, unknown> = {},
-  ) {
+  async function dispatch(op: "quota" | "save" | "log", p: Record<string, unknown> = {}) {
     if (!db) return worker(op, job, p);
     const { data, error } = await (op === "quota"
       ? db.rpc("reserve_provider_call", { provider_name: p.provider })
@@ -69,43 +66,76 @@ async function run(job: Job, db?: SupabaseClient) {
     await dispatch("log", { message });
   };
   async function existingBuyers() {
-    if (!db) return worker("existing",job);
+    if (!db) return worker("existing", job);
     const rows = [];
-    for (let offset=0; ; offset+=500) {
-      const {data,error} = await db.from("leads").select("company_name,source_url,intelligence")
-        .eq("workspace_id",w).order("id").range(offset,offset+499);
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await db
+        .from("leads")
+        .select("company_name,source_url,intelligence")
+        .eq("workspace_id", w)
+        .order("id")
+        .range(offset, offset + 499);
       if (error) throw error;
       rows.push(...data);
-      if(data.length<500) return rows;
+      if (data.length < 500) return rows;
     }
   }
   let stage = "Discovery";
-  const started=Date.now();
+  const started = Date.now();
   const reserve = async (provider: string | null) => {
     if (!provider || !(await dispatch("quota", { provider })))
       throw new ProviderError(429, "Provider quota reached.");
   };
   try {
+    const growth = options(job.growth ?? {});
+    const originalTarget = growth.target;
+    if (Number.isInteger(job.remaining) && job.remaining! > 0)
+      growth.target = Math.min(growth.target, job.remaining!);
+    const profile = db
+      ? await db.from("seller_profiles").select("profile").eq("workspace_id", w).maybeSingle()
+      : null;
+    if (profile?.error) throw Error("Profile unavailable");
+    await log("Understanding requirements / " + growth.sector + " / target " + growth.target);
     const tools: Tools = {
+      settings: job.settings ? settings(job.settings) : undefined,
+      observe: db
+        ? undefined
+        : async (page) => {
+            await worker("evidence", job, page);
+          },
+      growth,
+      batch: db && originalTarget === 20 ? Math.floor((originalTarget - growth.target) / 3) : 0,
+      seller: db ? (profile?.data?.profile ?? {}) : (job.seller ?? {}),
       checkDomain,
-      version:process.env.QUALIFICATION_VERSION==="v1"?"v1":"v2",
+      version,
       log: async (message) => {
         stage = message.split(" ")[0];
         await log(message);
       },
-      ...sessionProviders(job.user_id + ":" + w, reserve, db ? undefined : job.providers ?? [],
-        metric=>log("Provider "+JSON.stringify(metric))),
+      ...sessionProviders(
+        job.user_id + ":" + w,
+        reserve,
+        db ? undefined : (job.providers ?? []),
+        (metric) => log("Provider " + JSON.stringify(metric)),
+      ),
     };
-    await log("Search started | "+job.market+" | "+job.service+" | "+job.query);
-    const report = await searchAndQualify(job, await existingBuyers(), tools,
-      result => dispatch("save", result));
-    await log("Search finished in "+(Date.now()-started)+" ms").catch(()=>{});
-    if (report.outcomes.some(row => row.status === "failed") && !report.outcomes.some(row=>row.status==="scored") && !db)
-      return { error: report.message };
+    await log("Search started | " + job.market + " | " + job.service + " | " + job.query);
+    const report = await searchAndQualify(job, await existingBuyers(), tools, (result) =>
+      dispatch("save", result),
+    );
+    await log("Search finished in " + (Date.now() - started) + " ms").catch(() => {});
+    if (
+      report.outcomes.some((row) => row.status === "failed") &&
+      !report.outcomes.some((row) => row.status === "scored") &&
+      !db
+    )
+      return {
+        error: report.outcomes.find((row) => row.status === "failed")?.message ?? report.message,
+      };
     return report;
   } catch (error) {
     const message =
-      (error instanceof ProviderError && error.status === 429)
+      error instanceof ProviderError && error.status === 429
         ? "Provider unavailable or daily quota reached."
         : stage + " failed. Check provider availability and retry.";
     await log(message);
@@ -114,8 +144,7 @@ async function run(job: Job, db?: SupabaseClient) {
 }
 export async function POST(request: Request) {
   const auth = await verifyBearerUser(request);
-  if (!("db" in auth))
-    return Response.json({ error: auth.error }, { status: auth.status });
+  if (!("db" in auth)) return Response.json({ error: auth.error }, { status: auth.status });
   const body = await request.json().catch(() => null);
   if (typeof body?.leadId === "string") {
     const { data: lead, error } = await auth.db
@@ -125,21 +154,16 @@ export async function POST(request: Request) {
       )
       .eq("id", body.leadId)
       .maybeSingle();
-    if (error || !lead)
-      return Response.json(
-        { error: "Saved lead unavailable." },
-        { status: 404 },
-      );
+    if (error || !lead) return Response.json({ error: "Saved lead unavailable." }, { status: 404 });
     const db = auth.db;
     async function quota(provider: string | null) {
       if (!provider) throw new ProviderError(503, "Provider unavailable.");
       const limit = await reserveCall(db, provider);
-      if (limit)
-        throw new ProviderError(limit.status, (await limit.json()).error);
+      if (limit) throw new ProviderError(limit.status, (await limit.json()).error);
     }
     const tools: Tools = {
       checkDomain,
-        version:process.env.QUALIFICATION_VERSION==="v1"?"v1":"v2",
+      version,
       log: async () => {},
       ...sessionProviders(auth.userId + ":" + lead.workspace_id, quota),
     };
@@ -147,10 +171,7 @@ export async function POST(request: Request) {
       const company = lead.company_name;
       if (body.task === "contact") {
         if (!providers().search)
-          return Response.json(
-            { error: "Contact search is unavailable." },
-            { status: 503 },
-          );
+          return Response.json({ error: "Contact search is unavailable." }, { status: 503 });
         const found = await contactPages(company, "Any market", tools);
         const previous = lead.intelligence ?? {};
         const savedPages: Source[] = previous.pages?.length
@@ -162,17 +183,15 @@ export async function POST(request: Request) {
                 snippet: lead.source_snippet,
               },
             ];
-        const pages = [...found.slice(0, 5), ...savedPages].map(
-          ({ title, url, snippet }) => ({
-            title,
-            url,
-            snippet: snippet.slice(0, 1800),
-          }),
-        );
-        const response = await tools.model(
-          "Return a JSON object. " + contactInstructions,
-          { company, pages },
-        );
+        const pages = [...found.slice(0, 5), ...savedPages].map(({ title, url, snippet }) => ({
+          title,
+          url,
+          snippet: snippet.slice(0, 1800),
+        }));
+        const response = await tools.model("Return a JSON object. " + contactInstructions, {
+          company,
+          pages,
+        });
         const info = await rankedContacts(
           company,
           pages,
@@ -191,7 +210,12 @@ export async function POST(request: Request) {
         };
         const { data, error } = await db
           .from("leads")
-          .update({ intelligence,review_reason:"Contact evidence refreshed "+new Date().toISOString(),verified_until:null, updated_at: new Date().toISOString() })
+          .update({
+            intelligence,
+            review_reason: "Contact evidence refreshed " + new Date().toISOString(),
+            verified_until: null,
+            updated_at: new Date().toISOString(),
+          })
           .eq("id", body.leadId)
           .eq("workspace_id", lead.workspace_id)
           .eq("updated_at", lead.updated_at)
@@ -200,8 +224,7 @@ export async function POST(request: Request) {
         if (error || !data)
           return Response.json(
             {
-              error:
-                "Could not update this contact. Refresh the opportunity and retry.",
+              error: "Could not update this contact. Refresh the opportunity and retry.",
             },
             { status: 409 },
           );
@@ -212,10 +235,7 @@ export async function POST(request: Request) {
       }
       const saved = body.task === "qualify";
       if (saved && !lead.research_facts?.trim())
-        return Response.json(
-          { error: "Save company research first." },
-          { status: 409 },
-        );
+        return Response.json({ error: "Save company research first." }, { status: 409 });
       const research = saved
         ? {
             summary: lead.research_facts,
@@ -254,25 +274,16 @@ export async function POST(request: Request) {
           hypothesis: research.hypothesis,
           intelligence: research.intel,
         });
-      const opportunity = await qualifyOpportunity(
-        company,
-        lead.service,
-        research,
-        tools,
-      );
+      const opportunity = await qualifyOpportunity(company, lead.service, research, tools);
       const { reasons } = opportunity;
       return Response.json({
         summary: research.summary,
         hypothesis: research.hypothesis,
         nextAction: opportunity.nextAction,
         intelligence: opportunity.intel,
-        sources: Object.fromEntries(reasons.map(r=>[r.criterion,r.source])),
-        ratings: Object.fromEntries(
-          reasons.map((r) => [r.criterion, r.rating]),
-        ),
-        evidence: Object.fromEntries(
-          reasons.map((r) => [r.criterion, r.evidence]),
-        ),
+        sources: Object.fromEntries(reasons.map((r) => [r.criterion, r.source])),
+        ratings: Object.fromEntries(reasons.map((r) => [r.criterion, r.rating])),
+        evidence: Object.fromEntries(reasons.map((r) => [r.criterion, r.evidence])),
       });
     } catch (error) {
       if (body.task === "contact") {
@@ -300,14 +311,13 @@ export async function POST(request: Request) {
   if (
     typeof body?.query !== "string" ||
     !body.query.trim() ||
-    body.query.length > 240 || !buildDiscoverySearch(body.query,body.market,body.service) ||
-    (body.maxResults!==undefined && (!Number.isInteger(body.maxResults)||body.maxResults<1||body.maxResults>10)) ||
+    body.query.length > 240 ||
+    !buildDiscoverySearch(body.query, body.market, body.service) ||
+    (body.maxResults !== undefined &&
+      (!Number.isInteger(body.maxResults) || body.maxResults < 1 || body.maxResults > 10)) ||
     typeof body.workspace_id !== "string"
   )
-    return Response.json(
-      { error: "Enter a search and select a workspace." },
-      { status: 400 },
-    );
+    return Response.json({ error: "Enter a search and select a workspace." }, { status: 400 });
   const { data } = await auth.db
     .from("workspace_members")
     .select("role")
@@ -327,7 +337,8 @@ export async function POST(request: Request) {
 }
 export async function GET(request: Request) {
   if (
-    process.env.VERCEL_ENV==="preview" || !process.env.CRON_SECRET ||
+    process.env.VERCEL_ENV === "preview" ||
+    !process.env.CRON_SECRET ||
     request.headers.get("authorization") !== "Bearer " + process.env.CRON_SECRET
   )
     return new Response(null, { status: 401 });
@@ -338,12 +349,30 @@ export async function GET(request: Request) {
     const job = await worker("claim");
     if (!job) break;
     try {
-      const result=await run(job);
-      const ok=!("error" in result) && !result.outcomes.some(row=>row.status==="failed");
-      await worker("finish",job,{ok});
+      const result = await run(job);
+      const ok = !("error" in result) && !result.outcomes.some((row) => row.status === "failed");
+      const scored =
+        "outcomes" in result ? result.outcomes.filter((row) => row.status === "scored") : [];
+      const issues =
+        "outcomes" in result ? result.outcomes.filter((row) => row.status === "failed") : [];
+      await worker("finish", job, {
+        ok,
+        partial: !ok && scored.length > 0,
+        message:
+          "error" in result
+            ? result.error
+            : result.message + " " + issues.map((row) => row.message).join(" "),
+        discovered: "discovered" in result ? result.discovered : 0,
+        qualified: scored.filter((row) => row.qualified).length,
+        failed: issues.length || Number(!ok),
+        deferred: "deferred" in result ? result.deferred : 0,
+      });
       if (!ok) failed++;
     } catch {
-      // A paused or revoked campaign must not interrupt the remaining queue.
+      await worker("finish", job, {
+        ok: false,
+        message: "Worker interrupted or unavailable.",
+      }).catch(() => {});
       failed++;
     }
     count++;

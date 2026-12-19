@@ -33,13 +33,15 @@ for(const width of [390,1440]){
   await page.locator(".auth-submit").click();
   await expect(page.locator(".auth-submit")).toHaveCount(0);
   await page.getByText("Run agents",{exact:true}).first().click();
+  await page.getByText("Advanced filters",{exact:true}).click();
   await page.getByText(/Find Indian startups/).click();
   await page.getByRole("button",{name:"Preview AI filters"}).click();
   await expect(page.getByLabel("Industry",{exact:true})).toHaveValue("Technology");
   await page.getByLabel("Company type",{exact:true}).fill("Scaleup");
   await expect(page.getByLabel("Source limit")).toHaveValue("8");
+  await page.getByRole("button",{name:"Review plan"}).click();
   const search=page.waitForRequest("**/api/agents");
-  await page.getByRole("button",{name:/Search & qualify/}).click();
+  await page.getByRole("button",{name:/Run Discovery/}).click();
   expect((await search).postDataJSON().query).toContain("Scaleup");
   await expect(page.getByText("No new buyer found.",{exact:true})).toBeVisible();
   const schedule=page.getByRole("button",{name:"Schedule this search"});

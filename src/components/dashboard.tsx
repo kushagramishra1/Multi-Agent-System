@@ -5,6 +5,11 @@ import { displayContact } from "@/lib/contacts.mts";
 import { DiscoveryResults } from "./discovery-results";
 import { outreachReady, type DiscoveryReport } from "@/lib/agents.mts";
 import {Crm,type View} from "./crm";
+import {estimate} from "@/lib/conversion.mts";
+import {Command,type Plan} from "./command";
+import type {Preset} from "./schedules";
+import {options} from "@/lib/growth.mts";
+import {Assessment,DiscoveryControls,Progress} from "./growth";
 import { Operations,type Entry } from "./operations";
 import { ready } from "@/lib/grounded.mts";
 import { intents,parseFilters } from "@/lib/filters.mts";
@@ -29,7 +34,7 @@ type LeadStatus =
   | "won"
   | "lost";
 
-type Intelligence = {eligibilityReview?:string; decisions?:string} & Partial<Awaited<ReturnType<typeof import("@/lib/agents.mts").qualifyOpportunity>>["intel"]>;
+type Intelligence = {growth?:ReturnType<typeof import("@/lib/growth.mts").evaluate>;preview?:{subject:string;body:string};eligibilityReview?:string; decisions?:string} & Partial<Awaited<ReturnType<typeof import("@/lib/agents.mts").qualifyOpportunity>>["intel"]>;
 
 export type Lead = {
   id: string;
@@ -213,7 +218,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [activity,setActivity]=useState<{id:string;kind:string}|null>(null);
   function refresh(){setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}
   function openDraft(lead:Lead){
-    setSelectedLead(lead);setFormat("Email");setDraftSubject("");setDraftBody("");setDraftError("");setDraftSaved(false)
+    setSelectedLead(lead);setFormat("Email");setDraftSubject(lead.intelligence?.preview?.subject??"");setDraftBody(lead.intelligence?.preview?.body??"");setDraftError("");setDraftSaved(false)
   }
   const [topic, setQuery] = useState("");
   const [location,setLocation]=useState("");
@@ -222,6 +227,8 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [industry,setIndustry]=useState("");
   const [companyType,setCompanyType]=useState("");
   const [intent,setIntent]=useState("Any intent");
+  const [preset,setPreset]=useState<Preset>();
+  const [growth,setGrowth]=useState(()=>options());
   const [maxResults,setMaxResults]=useState(10);
   const [extracting,setExtracting]=useState(false);
   const [preview,setPreview]=useState("");
@@ -330,7 +337,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const qualifiedCount = leads.filter((lead) =>
     ["qualified", "awaiting_approval", "contacted", "reply_received", "meeting_scheduled", "proposal_submitted", "negotiation", "won"].includes(lead.status),
   ).length;
-  const highPriorityCount = leads.filter((lead) => lead.lead_score !== null && lead.lead_score >= 80).length;
+  const highPriorityCount = leads.filter((lead) => (lead.intelligence?.growth?.score??lead.lead_score??0) >= 80).length;
   const wonCount = leads.filter((lead) => lead.status === "won").length;
   const meetingCount = events.filter(event=>event.kind==="Meeting").length;
   async function signOut() {
@@ -339,8 +346,8 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
     if (error) setDataError(`Could not sign out: ${error.message}`);
   }
 
-  async function discover(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function discover(plan:Plan,stop:()=>boolean,checkpoint:(report:DiscoveryReport)=>Promise<void>) {
+    const {prompt:query,market,service,growth}=plan;
     if (!supabase || !user) {
       setAuthOpen(true);
       setAuthMessage("Sign in to search the public web with your workspace.");
@@ -353,31 +360,64 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       if (sessionError || !session || session.user.id !== user.id) throw new Error(sessionError?.message ?? "Sign in again before searching.");
+      let combined:DiscoveryReport={discovered:0,sources:[],outcomes:[],message:"",deferred:0};
+      for(let batch=0;batch<Math.ceil(growth.target/3);batch++){
+      const remaining:number=growth.target-(combined?.outcomes.filter(row=>row.status==="scored").length??0);
+      if(remaining<=0||stop())break;
       const response = await fetch("/api/agents", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ workspace_id:workspaceId, query, market, service,maxResults }),
+        body: JSON.stringify({ workspace_id:workspaceId, query, market, service,maxResults,growth,remaining,settings:plan.filters.days?plan.filters:undefined }),
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !Array.isArray(payload?.outcomes)) {
         throw new Error(payload?.error || "Agent run interrupted. Check Opportunities before retrying.");
       }
-      setReport(payload);
+      const prior=combined;
+      combined={...payload,sources:Array.from(new Map([...prior.sources,...payload.sources].map(row=>[row.url,row])).values()),outcomes:[...(prior?.outcomes??[]),...payload.outcomes]};
+
+      if(batch)combined.message=combined.outcomes.filter(row=>row.status==="scored").length+" saved of "+growth.target+" requested. "+payload.message;
+      setReport(combined);
+      await checkpoint(combined);
+      if((!payload.deferred&&(growth.target!==20||!payload.outcomes.length))||payload.outcomes.some((row:{status:string})=>row.status==="failed"))break;
+      }
+      return combined;
     } catch (error) {
-      setSearchError(messageFrom(error));
+      setSearchError(messageFrom(error));throw error;
     } finally {
       setSearching(false);
       refresh();
     }
   }
 
+  function inspectLead(id:string) {
+    const lead=leads.find(row=>row.id===id);
+    if(lead)openQualification(lead);
+  }
+
+  function conversionDetails(lead:Lead) {
+    if(!lead.intelligence?.growth)return null;
+    return <details><summary>Conversion estimates / CRM cohort v1</summary>
+      {estimate(lead,leads,events).map(line=><p key={line}>{line}</p>)}
+    </details>;
+  }
+
+  async function canUseDraft(draft:Draft,recipient:string){
+    if(!supabase)return false;
+    const issue=await checkSource(draft.lead_id);
+    if(issue){setDataError(issue);return false}
+    const valid=await supabase.rpc("can_open_draft",{target:draft.id,recipient});
+    if(valid.data!==true)setDataError("Approval or contact changed. Check activity and refresh.");
+    return valid.data===true;
+  }
+
   function openQualification(lead: Lead) {
     if(!lead.research_facts&&["discovered","under_research","qualified","awaiting_approval"].includes(lead.status))setView("research");
     setSuggestion(null);
-    setDecisions({});setEligibility("Unknown");setToday(Date.now());setFeedback("");setUntil("");setReason("");
+    setDecisions({});setEligibility("Unknown");setToday(new Date().getTime());setFeedback("");setUntil("");setReason("");
     setReviewIntel({...lead.intelligence,pages:lead.intelligence?.pages?.length?lead.intelligence.pages:[{title:lead.source_title,snippet:lead.source_snippet,url:lead.source_url,published_at:null}]});
     const reasons = lead.score_reasons ?? [];
     setQualificationRatings(Object.fromEntries(reasons.map((item) => [item.criterion, item.rating])));
@@ -589,11 +629,14 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           {view === "discovery" && (
             <section className="discovery-card">
               <div className="section-heading discovery-heading">
-                <div><div className="section-icon"><Icon name="search" /></div><div><h2>Discover opportunities</h2><p>Find buyers, research each company and score the opportunity automatically.</p></div></div>
+                <div><div className="section-icon"><Icon name="search" /></div><div><h2>AI Command Centre</h2><p>Find buyers, research each company and score the opportunity automatically.</p></div></div>
               </div>
               {(!searchConfigured || !providers.ai) && <p className="notice notice-warn" role="status">
                 Automatic discovery requires both search and AI to be configured.
               </p>}
+              <DiscoveryControls value={growth} change={setGrowth} />
+              <div className="draft-actions"><button className="crm-link" onClick={()=>setQuery("Compare saved leads by service fit and intent")}>Compare leads</button><button className="crm-link" onClick={()=>setQuery("Find buyers looking for software development every day at 9 AM")}>Daily search at 9 AM</button></div>
+              <details><summary>Advanced filters</summary>
               <div className="draft-actions filter-actions">
                 {["Find Indian startups actively looking for outsourced AI development services","UK hospitals seeking workflow automation tenders"].map(example=><button className="crm-link" key={example} onClick={()=>{setQuery(example);setPreview("")}}>{example}</button>)}
               </div>
@@ -612,39 +655,51 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                 <label className="field"><span>Published within days (0 for default)</span><input type="number" min={0} max={365} step={1} value={freshness} onChange={e=>setFreshness(Math.min(365,Math.max(0,Math.floor(Number(e.target.value)))))} /></label>
                 <label className="field"><span>Company type</span><input maxLength={40} placeholder="e.g. SaaS startup" value={companyType} onChange={e=>setCompanyType(e.target.value)}/></label>
               </div>
-              <form className="discovery-form" onSubmit={discover}>
-                <label className="field search-field"><span>What are you looking for?</span><div className="input-with-icon"><Icon name="search" size={18} /><input value={topic} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. startup hiring for an AI implementation partner" maxLength={158} /></div></label>
+              </details>
+              {searching&&workspaceId&&<Progress workspace={workspaceId}/>}
+              <div className="discovery-form">
+                <label className="field search-field"><span>What are you looking for?</span><div className="input-with-icon"><Icon name="search" size={18} /><textarea rows={4} value={topic} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. startup hiring for an AI implementation partner" maxLength={158} /></div></label>
                 <label className="field"><span>Market</span><select value={market} onChange={(event) => setMarket(event.target.value as (typeof markets)[number])}>{markets.map((item) => <option key={item}>{item}</option>)}</select></label>
                 <label className="field"><span>Kryntel service</span><select value={service} onChange={(event) => setService(event.target.value as Service)}>{services.map((item) => <option key={item}>{item}</option>)}</select></label>
-                <button className="button button-primary search-button" disabled={!supabase || !searchConfigured || !providers.ai || authLoading || (Boolean(user) && !workspaceId) || searching || extracting || !query.trim() || query.length>240}>{searching ? <><span className="spinner" /> Running agents…</> : <>Search &amp; qualify <Icon name="arrow" size={15} /></>}</button>
-              </form>
-              <div className="discovery-disclaimer"><span>i</span><p>Each search processes up to three new buyers. Owners verify the buyer and open requirement before drafting. Keep combined filters within 240 characters. Nothing is sent automatically.</p></div>
+              </div>
+              {workspaceId?<Command key={workspaceId} workspace={workspaceId} owner={owner} prompt={query} base={{market,service,growth}} leads={leads} discover={discover} refresh={refresh}
+                restore={setQuery} inspect={inspectLead}
+                schedule={value=>{setPreset(value);requestAnimationFrame(()=>document.getElementById("schedules")?.scrollIntoView())}}/>:<button className="button button-primary" onClick={()=>setAuthOpen(true)}>Sign in to plan</button>}
+              <div className="discovery-disclaimer"><span>i</span><p>Research runs in batches of three. Results depend on evidence and quota. Owners verify the buyer before approval. Keep combined filters within 240 characters. Nothing is sent automatically.</p></div>
               {searchError && <div className="inline-error" role="alert">{searchError}</div>}
               {searching && <div role="status" className="search-loading"><span className="spinner" /> Checking sources, researching buyers and scoring opportunities. This can take a few minutes.</div>}
               {report && <DiscoveryResults report={report} open={setView} />}
             </section>
           )}
 
-          {workspaceId && userId && <Operations checkSource={checkSource} founder={founder} availableProviders={providers.available} view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
+          {workspaceId && userId && <Operations preset={preset} inspect={inspectLead} growth={growth} checkSource={checkSource} founder={founder} availableProviders={providers.available} view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
 
           {view === "outreach" && (
             <section className="panel pipeline-panel">
-              <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Outreach drafts</h2><p>All drafts require human review. External sending is not enabled.</p></div></div></div>
-              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 ? <EmptyState title="No drafts yet" text="Verify a qualified buyer and open the draft editor." action={() => setView("discovery")} actionLabel="Open discovery" /> : <div className="draft-list">{drafts.map((draft) => {
+              <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Review Inbox</h2><p>All drafts require human review. External sending is not enabled.</p></div></div></div>
+              {leads.filter(l=>l.intelligence?.preview&&!drafts.some(d=>d.lead_id===l.id)&&!events.some(e=>e.lead_id===l.id&&["Preview rejected","Negative reply","Contact rejected","Mailbox hold","Sent","Lost","Won"].includes(e.kind))).map(l=><article className="draft-card" key={l.id}>
+                <strong>{l.company_name} / Pending owner review</strong>
+                <Assessment info={l.intelligence} />{conversionDetails(l)}
+                <ContactDetails info={l.intelligence}/>
+                <h3>{l.intelligence?.preview?.subject}</h3><p className="draft-body">{l.intelligence?.preview?.body}</p>
+                <button className="button button-outline" onClick={()=>ready(l)?openDraft(l):openQualification(l)}>{ready(l)?"Edit draft":"Verify opportunity"}</button>
+                <button className="crm-link" onClick={async()=>{const result=await supabase?.rpc("record_outcome",{w:workspaceId,l:l.id,k:"Preview rejected",note:"Preview rejected"});if(result?.error)setDataError("Unable to reject preview");else refresh()}}>Reject preview</button>
+              </article>)}
+              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 && !leads.some(l=>l.intelligence?.preview) ? <EmptyState title="No drafts yet" text="Verify a qualified buyer and open the draft editor." action={() => setView("discovery")} actionLabel="Open discovery" /> : <div className="draft-list">{drafts.map((draft) => {
                 const linkedLead = leads.find((lead) => lead.id === draft.lead_id);
                 const verification=events.find(row=>row.lead_id===draft.lead_id && row.kind.startsWith("Contact "));
                 const recipient=displayContact(linkedLead?.intelligence,verification);
                 const hold=events.some(row=>row.lead_id===draft.lead_id&&row.kind==="Mailbox hold");
                 const eligible=!hold && linkedLead && !draft.superseded && draft.revision===linkedLead.revision && ready(linkedLead) && outreachReady(linkedLead.research_facts,linkedLead.lead_score,linkedLead.score_reasons) && !["won","lost"].includes(linkedLead.status);
-                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<><ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
+                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<><Assessment info={linkedLead.intelligence}/><ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
                   {eligible && draft.status === "approved" && <div className="draft-actions">
                     {recipient.verified && draft.approved_contact && draft.approved_contact===verification?.id ? <>
+                      <button className="button button-outline" onClick={async()=>{if(verification&&await canUseDraft(draft,verification.id)){
+                        try{await navigator.clipboard.writeText(draft.subject+"\n\n"+draft.body)}
+                        catch{setDataError("Clipboard access is unavailable. Check browser permissions.")}
+                      }}}>Copy approved draft</button>
                       {recipient.email && <button className="button button-outline" onClick={async()=>{
-                        if(!supabase||!recipient.email)return;
-                        const issue=await checkSource(draft.lead_id);
-                        if(issue){setDataError(issue);return}
-                        const valid=await supabase.rpc("can_open_draft",{target:draft.id,recipient:verification.id});
-                        if(valid.data!==true){setDataError("Approval or contact changed. Check activity and refresh.");return}
+                        if(!recipient.email||!await canUseDraft(draft,verification.id))return;
                         window.location.href="mailto:"+encodeURIComponent(recipient.email).replace("%40","@")+"?subject="+encodeURIComponent(draft.subject)+"&body="+encodeURIComponent(draft.body);
                       }}>Open in email app</button>}
                       <button className="button button-primary" onClick={()=>setActivity({id:draft.lead_id,kind:"Sent"})}>Record manual send</button>
@@ -683,7 +738,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       {qualifyingLead && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (!analysing && !savingQualification && event.target === event.currentTarget) setQualifyingLead(null); }}><section className="modal qualification-modal" role="dialog" aria-modal="true" aria-labelledby="qualification-title"><button className="modal-close" disabled={analysing || savingQualification} onClick={() => setQualifyingLead(null)} aria-label="Close">×</button><p className="eyebrow">{view==="research"?"COMPANY RESEARCH":"EVIDENCE-BASED QUALIFICATION"}</p><h2 id="qualification-title">{view==="research"?"Research":"Score"} {qualifyingLead.company_name}</h2><p className="modal-subtitle">{view==="research"?"Review the evidence and separate facts from hypotheses. Saving research resets prior ratings.":"Rate each criterion from 0 to 4 and cite evidence for every positive rating."} <a href={sourceKey(qualifyingLead.source_url) ? qualifyingLead.source_url : undefined} target="_blank" rel="noreferrer">Review the source ↗</a></p>{view!=="research"&&<div className="qualification-score"><span>Opportunity score ({providers.version})</span><strong>{qualificationScore}<small> / 100</small></strong></div>}<form onSubmit={saveQualification}>
         <div className="draft-evidence">
         <b>{priority(qualificationScore)} | Evidence confidence: {qualifyingLead.confidence??"Unverified"}</b>
-        <p>Outreach: {ready(qualifyingLead)?"Ready for human review":qualifyingLead.gate_reasons?.join(", ")||"Verify identity, dates and requirement"}</p>
+        <Assessment info={qualifyingLead.intelligence}/>{conversionDetails(qualifyingLead)}<p>Outreach: {ready(qualifyingLead)?"Ready for human review":qualifyingLead.gate_reasons?.join(", ")||"Verify identity, dates and requirement"}</p>
         <p>V1 {qualificationScoreFor(qualificationRatings)} / V2 {qualificationScoreFor(qualificationRatings,"v2")} | Signal: {reviewIntel.strength??"Unknown"}</p>
         <p>Submission deadline {reviewIntel.deadline || "unknown"}. Check the original notice for the exact cutoff and any amendments.</p>
         <p>{reviewIntel.support} {reviewIntel.contradiction&&<a href={sourceKey(reviewIntel.contradiction)?reviewIntel.contradiction:undefined} target="_blank" rel="noreferrer">Check possible closure</a>}</p>

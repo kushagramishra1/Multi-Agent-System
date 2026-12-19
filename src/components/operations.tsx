@@ -3,14 +3,10 @@ import {Mailbox} from "./mailbox";
 import { getSupabaseClient } from "@/lib/supabase";
 import { type Contact, displayContact } from "@/lib/contacts.mts";
 import { sourceKey } from "@/lib/evidence.mts";
-import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
+import {Schedules,type Preset} from "./schedules";
 import { dailyReport,businessReport } from "@/lib/report.mts";
 
 const providerNames = ["Tavily","Exa","Gemini","Groq"];
-type Campaign = {
-  id:string; query:string; market:string; service:string; enabled:boolean;
-  providers:string[]; last_run:string|null; state:string; checkpoint:string|null; attempts:number; last_success:string|null;
-};
 type Lead = {
   status:string;
   research_facts?:string|null;
@@ -32,6 +28,8 @@ type Lead = {
   };
 };
 type Props = {
+  preset?:Preset; inspect:(id:string)=>void;
+  growth:import("@/lib/growth.mts").Options;
   view: string;
   events: Entry[];
   setEvents: (rows: Entry[]) => void;
@@ -52,6 +50,7 @@ type Props = {
 };
 export type Entry = {
   id: string;
+  run_id?:string|null;
   campaign_id?:string|null;
   created_at: string;
   kind: string;
@@ -60,7 +59,9 @@ export type Entry = {
   amount: number | null;
   due: string | null;
 };
+const outcomes=["Negative reply","Meeting completed","Proposal accepted","Rejection reason"];
 const kinds = [
+  ...outcomes,
   "Note",
   "Contact verified",
   "Contact rejected",
@@ -92,17 +93,13 @@ export function Operations({
   availableProviders,
   leads,
   drafts,
-  query,
+  query, growth,preset,inspect,
   market,
   service,
   refresh,
 }: Props) {
   const db = getSupabaseClient()!;
 
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [allowed,setAllowed] = useState<string[]>([]);
-  const canSchedule = allowed.some(p=>p==="Tavily"||p==="Exa") &&
-    allowed.some(p=>p==="Gemini"||p==="Groq");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [selected, setSelected] = useState(activity?.id ?? "");
@@ -138,13 +135,6 @@ export function Operations({
         if (data.length < 500) break;
       }
       if (active) setEvents(rows);
-      if (!owner) return;
-      const result = await db.from("campaigns").select("*")
-        .eq("workspace_id", workspace).order("id");
-      if (active) {
-        if(result.error) setMessage("Campaigns unavailable. Check the automation migration.");
-        else setCampaigns(result.data);
-      }
     }
     void load();
     return () => {
@@ -185,13 +175,7 @@ export function Operations({
     }
     void prepare();
   },[activity,attempted,checkSource,db,events,founder,leads,refresh,view,workspace]);
-  const config = {
-    workspace_id: workspace,
-    user_id: user,
-    query: query.trim(),
-    market,
-    service,
-  };
+
   return (
     <div className={activity ? "modal-backdrop" : ""}>
       <section
@@ -213,59 +197,7 @@ export function Operations({
             ×
           </button>
         )}
-        {!activity && view === "discovery" && (
-          <>
-            {owner && (
-              <div>
-                <h3>Daily research</h3>
-                <p>Queue the current search for the 03:00 UTC hour (08:30–09:29 IST). Each campaign requests recent results and scores up to three new buyers, subject to time and daily quotas.</p>
-                <p><strong>{market} &middot; {service}</strong> &middot; {query || "Enter a search above"}</p>
-                <fieldset>
-                  <legend>Allow these providers to process the query and public evidence</legend>
-                  <div className="ops-row">
-                    {providerNames.map(name=><label key={name}>
-                      <input type="checkbox" disabled={!availableProviders.includes(name)} checked={allowed.includes(name)}
-                        onChange={e=>setAllowed(e.target.checked?[...allowed,name]:allowed.filter(n=>n!==name))}/> {name}{!availableProviders.includes(name) && " (unavailable)"}
-                    </label>)}
-                  </div>
-                  <p>Choose at least one configured search provider (Tavily or Exa) and one model (Gemini or Groq). No buyer contact, platform login or commercial decision is automated.</p>
-                  <button className="button button-primary"
-                    disabled={busy || !canSchedule || !query.trim() || query.length>240 || !buildDiscoverySearch(query,market,service)}
-                    onClick={()=>execute(async()=>{
-                      const {error,data}=await db.from("campaigns").insert({...config,enabled:true,providers:allowed}).select().single();
-                      if(error) throw Error(error.code==="23505"?"This search already exists. Resume it below.":error.message);
-                      setCampaigns(rows=>[...rows,data]);
-                      setAllowed([]);
-                      return "Daily research authorized.";
-                    })}>Schedule this search</button>
-                </fieldset>
-                {campaigns.map(c=><article key={c.id}>
-                  <strong>{c.market} &middot; {c.service}</strong> &middot; {c.query}
-                  <p>{c.enabled?"Active":"Paused"} &middot; {c.providers?.join(", ")||"Choose providers above"} &middot; Last started {c.last_run?new Date(c.last_run).toLocaleString():"Never"}</p>
-                  <p>State · {c.state} · Attempts {c.attempts} · Last success {c.last_success?new Date(c.last_success).toLocaleString():"None"}</p>
-                  {c.enabled && c.state==="queued" ? (
-                    <p>Waiting for the next daily run (08:30–09:29 IST).</p>
-                  ) : c.checkpoint && <p>{c.checkpoint}</p>}
-                  {c.enabled && (c.state==="failed"||c.state==="running") && c.attempts<3 &&
-                    <button className="button button-outline" disabled={busy} onClick={()=>execute(async()=>{
-                      const {error}=await db.rpc("retry_campaign",{target:c.id});
-                      if(error)throw Error("Only failed runs or runs interrupted for five minutes can be requeued.");
-                      return "Queued for the next authorized worker invocation. Saved opportunities are skipped.";
-                    })}>Requeue failed or interrupted search</button>}
-                  <button className="button button-outline" disabled={busy||(!c.enabled&&!canSchedule)}
-                    onClick={()=>execute(async()=>{
-                      const change=c.enabled?{enabled:false}:{enabled:true,providers:allowed};
-                      const {error,data}=await db.from("campaigns").update(change).eq("workspace_id",workspace).eq("id",c.id).select().single();
-                      if(error) throw Error(error.message);
-                      setCampaigns(rows=>rows.map(row=>row.id===c.id?data:row));
-                      setAllowed([]);
-                      return c.enabled?"Search paused.":"Search resumed with selected providers. It will run on the daily schedule.";
-                    })}>{c.enabled?"Pause search":"Resume with selected providers"}</button>
-                </article>)}
-              </div>
-            )}
-          </>
-        )}
+        {!activity&&view==="discovery"&&owner&&<Schedules key={preset?.token??workspace} workspace={workspace} user={user} providers={availableProviders} base={{query,growth,market,service}} preset={preset} events={events} inspect={inspect} refresh={refresh}/>}
         {message && (
           <p role="status" className="notice">
             {message}
@@ -353,7 +285,7 @@ export function Operations({
                         const issue=await checkSource(lead.id);
                         if(issue)throw Error(issue);
                       }
-                      const { error } = await db.rpc("record_event", {
+                      const { error } = outcomes.includes(kind)?await db.rpc("record_outcome",{w:workspace,l:lead?.id,k:kind,note:data.get("note")||kind}):await db.rpc("record_event", {
                         w: workspace,
                         l: kind === "Expense" && !data.has("allocate") ? null : lead?.id,
                         k: kind,

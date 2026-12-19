@@ -10,6 +10,7 @@ do $$
 declare w uuid;l uuid;d uuid;r jsonb; info jsonb; q text:='Test Ltd requests a software development partner';
 begin
  select workspace_id into strict w from public.workspace_members;
+ insert into public.seller_profiles values(w,'{"Years":"3"}');
  if not public.reserve_provider_call('Groq') or not public.reserve_provider_call('Exa') then raise exception 'quota';end if;
  insert into public.leads(workspace_id,company_name,service,description,source_url,source_title,source_snippet,discovered_at)
  values(w,'Test Ltd','Software development','test','https://example.invalid/','Title',q,now()) returning id into l;
@@ -75,6 +76,7 @@ begin
  values(w,'00000000-0000-4000-8000-000000000002','member');
  set local role authenticated;
  perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+ if exists(select from public.seller_profiles where workspace_id=w) then raise exception 'Private profile leaked';end if;
  if not exists(select from public.leads where id=l) then raise exception 'Shared lead unavailable';end if;
  if public.is_founder(w) or public.approve_draft(d) then raise exception 'Member approved';end if;
  perform public.record_event(w,l,'Note','Team member reviewed source');
@@ -136,6 +138,7 @@ begin
  raise exception 'Missing authorization';
  exception when insufficient_privilege then null;end;
  j:=public.campaign_worker('test-fixture','claim');
+ if j->'seller'->>'Years' is distinct from '3' then raise exception 'Scheduled seller missing';end if;
  cid:=(j->>'id')::uuid;t:=(j->>'last_run')::timestamptz;
  if cid is null or public.campaign_worker('test-fixture','claim') is null
   or public.campaign_worker('test-fixture','claim') is not null then raise exception 'Daily claims failed';end if;
@@ -177,5 +180,34 @@ begin
  if not exists(select from public.campaigns where id=cid and enabled and state='queued'
    and checkpoint is null and attempts=2 and last_run=t)
  then raise exception 'Resume must clear pause text and preserve run history';end if;
+end $$;
+
+reset role;
+set local role authenticated;
+set local "request.jwt.claim.sub" = '00000000-0000-4000-8000-000000000001';
+do $$
+declare w uuid; cid uuid; j jsonb; aid uuid;
+begin
+ select workspace_id into strict w from public.workspace_members;
+ if public.next_search('Asia/Kolkata','09:00','2026-02-01 00:00Z')<>'2026-02-01 03:30Z'::timestamptz
+ or public.next_search('America/New_York','09:00','2026-03-07 15:00Z')<>'2026-03-08 13:00Z'::timestamptz
+ or public.next_search('America/New_York','09:00','2026-10-31 15:00Z')<>'2026-11-01 14:00Z'::timestamptz
+ then raise exception 'Wrong local time';end if;
+ update public.campaigns set enabled=false where workspace_id=w;
+ insert into public.campaigns(workspace_id,name,query,market,service,enabled,providers,local_time,zone)
+ values(w,'Morning','Commercial buyers','India','Software development',true,array['Tavily','Gemini'],'09:00','Asia/Kolkata') returning id into cid;
+ insert into public.ai_tasks(workspace_id,prompt,plan,status) values(w,'Review examples','{}','awaiting approval') returning id into aid;
+ if not exists(select from public.task_events where task_id=aid) then raise exception 'Task audit failed';end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+ if exists(select from public.task_events where task_id=aid) or exists(select from public.ai_tasks where id=aid) then raise exception 'Task leaked';end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+ perform public.queue_search(cid);
+ set local role anon;
+ j:=public.campaign_worker('test-fixture','claim');
+ if (j->>'id')::uuid is distinct from cid or public.campaign_worker('test-fixture','claim') is not null then raise exception 'Claim collision';end if;
+ set local role authenticated;
+ update public.campaigns set enabled=false where id=cid;
+ delete from public.campaigns where id=cid;
+ if not exists(select from public.scheduled_search_runs where schedule_id=cid and state='cancelled') then raise exception 'History lost';end if;
 end $$;
 rollback;

@@ -1,12 +1,12 @@
-# Kryntel Growth Desk 2.0
+# Kryntel.ai 3.0
 
 Kryntel.ai searches public sources, researches prospective buyers, scores opportunities and prepares outreach for founder approval.
 
 ## Automated acquisition and CRM
 
-1. Open **Lead discovery**. Enter a request, optionally preview and edit AI filters, choose a market and service, and optionally narrow the search by industry and company type. Select **Search & qualify**. Owners can schedule a daily run.
-2. The agents check buyer names and demand signals against the same public result. They skip unsupported names and duplicate buyers, then research and score up to three new buyers per interactive run. Review the source links and outcomes in the results. A search market does not establish a company address.
-3. Review the summary and hypotheses in **Company research** and the evidence in **Lead qualification & opportunity**. V2 weights seven evidence-backed ratings from 0 to 4. The form compares the weighted percentage with the V1 equal-weight score.
+1. As a workspace owner, open **Settings** and complete **Seller business profile**. Use the exact service names shown, separated by commas. Open **Discover**. Enter a request, optionally preview and edit AI filters, choose a market and service, and optionally narrow the search by industry and company type. Choose a sector and target, then select **Review plan**. Check the editable steps and choose **Run Discovery once** or **Schedule daily**. See [worker setup](OPERATIONS.md) for the minute scheduler. Owners can schedule a daily run.
+2. The agents check buyer names and demand signals against the same public result. They skip unsupported names and duplicate buyers, then research and score up to three new buyers per batch. Review the source links and outcomes in the results. A search market does not establish a company address.
+3. Inspect the expandable V3 assessment for eligibility, evidence coverage and score. Open **Review Inbox** for eligible private previews. Review the summary and hypotheses in **Company research** and the evidence in **Lead qualification & opportunity**. V2 weights seven evidence-backed ratings from 0 to 4. The form compares the weighted percentage with the V1 equal-weight score.
 4. Owners verify the buyer, active demand and dates, then save an evidenced qualification with a reason. Drafting requires 60+ overall and at least 2 each for fit, requirement, buying signals and delivery. Each new draft supersedes previous versions. Only the designated founder approves the exact revision and verified channel. Sending remains manual.
 5. Use **Activity & history** on a company for follow-ups, meetings, proposals and outcomes. See [Operations](OPERATIONS.md) for scheduling, limits, approval and reporting.
 

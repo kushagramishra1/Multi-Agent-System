@@ -1,4 +1,5 @@
 "use client";
+import {SellerForm,Assessment} from "./growth";
 import { useState, useEffect, type ReactNode } from "react";
 import {
   Target,
@@ -112,13 +113,7 @@ type Appearance = {
   cards: boolean;
 };
 const defaults: Appearance = { accent: "Ember", compact: false, cards: false };
-const quickLinks: View[] = [
-  "opportunities",
-  "companies",
-  "contacts",
-  "outreach",
-  "followups",
-];
+const quickLinks: View[] = ["reports","discovery","opportunities","outreach","companies"];
 const groups: [string, View[]][] = [
   [
     "Workspace",
@@ -136,6 +131,9 @@ const groups: [string, View[]][] = [
 ];
 const label = (s: string) =>
   s.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+function opportunityScore(l:Lead){
+  return l.intelligence?.growth?.score??l.lead_score;
+}
 const eligible = (l: Lead) =>
   !["lost", "won"].includes(l.status) &&
   ready(l) && outreachReady(l.research_facts, l.lead_score, l.score_reasons);
@@ -444,13 +442,15 @@ export function Crm({
           (filters.more === "ready"
             ? eligible(l)
             : filters.more === "high"
-              ? (l.lead_score ?? 0) >= 80
+              ? (opportunityScore(l) ?? 0) >= 80
               : filters.more === "pending"
                 ? !l.research_facts
-                : saved.includes(l.id))),
+                : filters.more==="saved"?saved.includes(l.id)
+                : filters.more==="contact_needed"?l.intelligence?.growth?.potential==="Contact needed"
+                : filters.more===l.intelligence?.growth?.status||filters.more===l.intelligence?.growth?.sector)),
     );
   if (sort)
-    rows.sort((a, b) => (b.l.lead_score ?? -1) - (a.l.lead_score ?? -1));
+    rows.sort((a, b) => (opportunityScore(b.l) ?? -1) - (opportunityScore(a.l) ?? -1));
   function navigate(v: View) {
     go(v);
     setMenu(false);
@@ -601,7 +601,7 @@ export function Crm({
                   navigate(v);
                 }}
               >
-                {screens[v][0]}
+                {({reports:"Dashboard",discovery:"Discover",opportunities:"Opportunities",outreach:"Review Inbox",companies:"CRM"} as Partial<Record<View,string>>)[v]??screens[v][0]}
               </button>
             ))}
           </nav>
@@ -635,7 +635,7 @@ export function Crm({
             <button
               className="tool"
               aria-expanded={settings}
-              aria-label="Appearance settings"
+              aria-label="Settings"
               title="Appearance settings"
               onClick={() => {
                 setSettings(!settings);
@@ -707,7 +707,7 @@ export function Crm({
               aria-label="Appearance"
             >
               <header>
-                <strong>Appearance</strong>
+                <strong>Settings</strong>
                 <button
                   onClick={() => setSettings(false)}
                   aria-label="Close appearance"
@@ -715,7 +715,7 @@ export function Crm({
                   <X size={18} />
                 </button>
               </header>
-              <h2>Accent color</h2>
+              {workspace&&<SellerForm key={workspace} workspace={workspace}/>}<h2>Accent color</h2>
               <div>
                 {accents.map((accent) => (
                   <button
@@ -920,12 +920,12 @@ export function Crm({
                 {filter(
                   "more",
                   "More filters",
-                  ["ready", "high", "pending", "saved"],
+                  ["ready","high","pending","saved","private","government","ELIGIBLE","NEEDS_VERIFICATION","INELIGIBLE","EXPIRED","contact_needed"],
                   [
                     "Outreach ready",
                     "Score 80+",
                     "Needs research",
-                    "Bookmarked",
+                    "Bookmarked","Private","Government","Eligible","Needs verification","Ineligible","Expired","Contact needed",
                   ],
                 )}
                 <div className="desk-switch">
@@ -1088,18 +1088,19 @@ export function Crm({
                               </span>
                             </td>
                             <td data-label="Fit">
+                              <Assessment info={l.intelligence}/>
                               <div className="crm-fit">
-                                {l.lead_score !== null && (
+                                {opportunityScore(l) !== null && (
                                   <i
                                     style={{
                                       background:
                                         "conic-gradient(var(--accent) " +
-                                        l.lead_score +
+                                        opportunityScore(l) +
                                         "%,var(--line) 0)",
                                     }}
                                   />
                                 )}
-                                {l.lead_score ?? "—"}
+                                {opportunityScore(l) ?? "—"}
                               </div>
                             </td>
                             <td
