@@ -1,4 +1,5 @@
 "use client";
+import {ProviderSettings} from "./provider-settings";
 import { useState, useEffect, type ReactNode } from "react";
 import {
   Target,
@@ -710,7 +711,7 @@ export function Crm({
               aria-label="Appearance"
             >
               <header>
-                <strong>Appearance</strong>
+                <strong>Settings</strong>
                 <button
                   onClick={() => setSettings(false)}
                   aria-label="Close appearance"
@@ -718,7 +719,8 @@ export function Crm({
                   <X size={18} />
                 </button>
               </header>
-              <h2>Accent color</h2>
+              {workspace && <ProviderSettings key={workspace} workspace={workspace}/>}
+                <h2>Accent color</h2>
               <div>
                 {accents.map((accent) => (
                   <button

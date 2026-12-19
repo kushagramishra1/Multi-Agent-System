@@ -1,3 +1,5 @@
+.agents/
+.codex/
 .env*
 .vscode/
 .benchmark/

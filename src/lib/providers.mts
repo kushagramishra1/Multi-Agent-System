@@ -1,3 +1,4 @@
+import {order,searchOrder} from "./v3/order.mts";
 import { matchesSector, type Options } from "./growth.mts";
 import { providerPageSize } from "./source-budget.mts";
 import { sourceKey } from "./evidence.mts";
@@ -178,6 +179,13 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
   const end=Date.now()+190000;
   async function invoke<T>(channel:Channel,input:unknown,send:(provider:string)=>Promise<T>):Promise<T>{
     const names=choices(channel).filter(name=>!permitted||permitted.includes(name));
+    const payload=input as [SearchInput,object];
+    const query = payload[0];
+    const preferred = channel === "search"
+      ? query.discovery?.sector || query.purpose === "contact" ? searchOrder(query)[0] : names[0]
+      : order("candidates" in payload[1] ? "signals" : "pages" in payload[1] ? "company" : "eligibility")[0];
+    if (names.includes(preferred))
+      names.sort((a,b)=>Number(b===preferred)-Number(a===preferred));
     if(!names.length) throw new ProviderError(503,"Provider unavailable.");
     const key=JSON.stringify([scope,names,channel,input,process.env.GEMINI_MODEL,process.env.GROQ_MODEL]);
     const hit=cache.get(key);
