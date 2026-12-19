@@ -11,7 +11,7 @@ function choices(channel: Channel){
   const names=search?["Tavily","Exa"]:["Gemini","Groq"];
   const prefix=search?"SEARCH":"LLM";
   const primary=process.env[prefix+"_PROVIDER"]??names[0];
-  const fallback=search && primary.toLowerCase()==="exa"?"Tavily":names[1];
+  const fallback=primary.toLowerCase()===names[1].toLowerCase()?names[0]:names[1];
   const configured=[primary, process.env[prefix+"_FALLBACK_PROVIDER"]??fallback];
   return [...new Set(configured.map(n=>names.find(p=>p.toLowerCase()===n.toLowerCase()))
     .filter((p):p is string=>!!p && (p!=="Exa" || process.env.EXA_FREE_ONLY_CONFIRMED==="true")
@@ -176,6 +176,8 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
   record?:(metric:{name:string;channel:Channel;retry:number;ms:number;status:number})=>Promise<void>){
   const cap=Math.max(1,Math.min(20,Number(process.env.MAX_PROVIDER_CALLS)||17));
   let attempts=0;
+  // Only this run skips exhausted or offline providers. Other workspaces and later runs start fresh.
+  const unavailable=new Map<string,ProviderError>();
   const end=Date.now()+190000;
   async function invoke<T>(channel:Channel,input:unknown,send:(provider:string)=>Promise<T>):Promise<T>{
     const names=choices(channel).filter(name=>!permitted||permitted.includes(name));
@@ -191,42 +193,49 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
     const hit=cache.get(key);
     if(hit && hit.until>Date.now()) return structuredClone(await hit.value as T);
     async function run(){
+      let lastError:ProviderError|undefined;
       for(const name of names){
-        for(let retry=0;retry<=2;retry++){
-          if(++attempts>cap||Date.now()>end) throw new ProviderError(429,"Run limit reached.");
-          try {
-            await reserve(name);
-          } catch (error) {
-            if (error instanceof ProviderError && error.status===429 && name!==names.at(-1)) break;
-            throw error;
-          }
-          const started=Date.now();
-          async function measure(status:number){
-            const metric={name,channel,retry,ms:Date.now()-started,status};
-            if(record)await record(metric).catch(()=>console.warn("provider_metric_unavailable"));
-            else if(process.env.VERCEL)console.info("provider",JSON.stringify(metric));
-          }
-          try{
-            const result=await send(name);
-            await measure(200);
-            if(channel==="search" && Array.isArray(result) && !result.length && name!==names.at(-1)) break;
-            return result;
-          }
-          catch(e){
-            await measure(e instanceof ProviderError?e.status:500);
-            // Never retry a potentially billed search on the same provider.
-            if(e instanceof ProviderError && (channel==="search" || e.status===502) && name!==names.at(-1)) break;
-            if(channel==="search") throw e;
-            if(!(e instanceof ProviderError)||![429,503,504].includes(e.status)) throw e;
-            if(e.status===429 || e.status===504 || retry===2){
-              if(name===names.at(-1))throw e;
-              break;
-            }
-            await new Promise(r=>setTimeout(r,250*2**retry));
-          }
+        const blocked=unavailable.get(name);
+        if(blocked){
+          lastError=blocked;
+          continue;
         }
+        if(attempts>=cap || Date.now()>end) throw new ProviderError(429,"Run limit reached.");
+        // Hold a slot while reserving so parallel requests cannot overspend the cap.
+        attempts++;
+        try {
+          await reserve(name);
+        } catch(error) {
+          attempts--;
+          // A denied reservation costs no API call. Quota service errors still fail closed.
+          if(!(error instanceof ProviderError) || error.status!==429) throw error;
+          unavailable.set(name,error);
+          lastError=error;
+          continue;
+        }
+        const started=Date.now();
+        const measure=async(status:number)=>{
+          const metric={name,channel,retry:0,ms:Date.now()-started,status};
+          if(record)await record(metric).catch(()=>console.warn("provider_metric_unavailable"));
+          else if(process.env.VERCEL)console.info("provider",JSON.stringify(metric));
+        };
+        let result:T;
+        try{
+          result=await send(name);
+        } catch(error){
+          await measure(error instanceof ProviderError?error.status:500);
+          if(!(error instanceof ProviderError) || ![429,502,503,504].includes(error.status)) throw error;
+          // Unusable output may be request-specific. Don't disable that provider for other inputs.
+          if(error.status!==502) unavailable.set(name,error);
+          lastError=error;
+          continue;
+        }
+        await measure(200);
+        if(channel==="search" && Array.isArray(result) && !result.length &&
+          names.slice(names.indexOf(name)+1).some(next=>!unavailable.has(next))) continue;
+        return result;
       }
-      throw new ProviderError(503,"No available provider.");
+      throw lastError ?? new ProviderError(503,"No available provider.");
     }
     if(cache.size>=100)cache.delete(cache.keys().next().value!);
     const value=run();

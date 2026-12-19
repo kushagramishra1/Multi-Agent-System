@@ -111,8 +111,8 @@ async function run(job: Job, db?: SupabaseClient) {
     return report;
   } catch (error) {
     const message =
-      (error instanceof ProviderError && error.status === 429)
-        ? "Provider unavailable or daily quota reached."
+      error instanceof ProviderError
+        ? error.message
         : stage + " failed. Check provider availability and retry.";
     await log(message);
     return { error: message };

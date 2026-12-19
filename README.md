@@ -28,7 +28,7 @@ npm ci
 
 Keep development credentials in `.env.local` only. Never commit keys or give provider keys a NEXT_PUBLIC_ prefix. Production uses Vercel project variables. Never upload a database password to the client or to this app's hosting environment.
 
-Tavily and Gemini are primary. Exa and Groq are optional fallbacks for availability and provider limits. Only use free accounts. Search terms and public evidence can reach configured providers. See the setup guide before adding keys.
+Search can switch between Tavily and Exa. AI tasks can switch between Gemini and Groq. Research prefers Groq for company summaries and Gemini for eligibility. Each backup must have quota and be enabled for the task. Only use free accounts. Search terms and public evidence can reach configured providers. See the setup guide before adding keys.
 
 
 | Variable | Required for | Notes |
