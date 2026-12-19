@@ -33,7 +33,8 @@ export function prospectReviews(leads: Lead[], drafts: Draft[], events: Entry[])
     history.get(event.lead_id)!.push(event);
   }
   const saved = new Set(drafts.map(d => d.lead_id));
-  const today = new Date().toISOString().slice(0, 10);
+  // Workspace leads only arrive after sign-in, outside the static prerender.
+  const today = leads.length ? new Date().toISOString().slice(0, 10) : "";
   return new Map(leads.map(lead => {
     const rows = history.get(lead.id) ?? [];
     const has = (...kinds: string[]) => rows.some(e => kinds.includes(e.kind));
