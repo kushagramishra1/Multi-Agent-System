@@ -151,6 +151,7 @@ export function Operations({
   return (
     <div className={activity ? "modal-backdrop" : ""}>
       <section
+        role={activity?"dialog":undefined} aria-modal={activity?true:undefined} aria-label={activity?"Lead activity":undefined}
         className={
           activity ? "modal operations crm-activity" : "panel operations"
         }
@@ -162,7 +163,7 @@ export function Operations({
         {activity && (
           <button
             type="button"
-            className="modal-close"
+            className="modal-close" aria-label="Close activity"
             disabled={busy}
             onClick={close}
           >

@@ -1,5 +1,6 @@
 "use client";
 
+import {ReviewWorkspace} from "./review-workspace";
 import {Acquisition} from "./acquisition";
 import { ContactDetails } from "./contact-details";
 import { displayContact } from "@/lib/contacts.mts";
@@ -605,7 +606,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
 
   return (
     <>
-    <Crm v3={providers.v3.enabled} reviews={reviews} view={view} go={v=>{setView(v);setHandoff("");setDraftSaved(false);setDataError("");setActivity(null)}} leads={leads} drafts={drafts} events={events} workspace={workspaceId} email={user?.email} loading={dataLoading||authLoading}
+    <Crm v3={providers.v3.enabled} campaigns={founder&&providers.v3.CAMPAIGN_PLANNER} inbox={founder&&providers.v3.INBOX_SYNC&&providers.v3.V3_OUTREACH} pipeline={founder&&providers.v3.SALES_PIPELINE} reviews={reviews} view={view} go={v=>{setView(v);setHandoff("");setDraftSaved(false);setDataError("");setActivity(null)}} leads={leads} drafts={drafts} events={events} workspace={workspaceId} email={user?.email} loading={dataLoading||authLoading}
       refresh={refresh} auth={()=>user?signOut():setAuthOpen(true)} review={openQualification} draft={openDraft}
       activity={(id,kind)=>setActivity({id,kind})}
       alerts={<>
@@ -627,7 +628,13 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
-          {workspaceId && userId && view === "reports" && <div className="panel"><p>Verified for drafting {leads.filter(ready).length} | Drafts awaiting approval {drafts.filter(d=>!d.superseded&&d.status==="draft"&&leads.some(l=>l.id===d.lead_id&&d.revision===l.revision&&ready(l))).length} | Below threshold {leads.filter(l=>l.lead_score!==null&&l.lead_score<60).length} | Lost {leads.filter(l=>l.status==="lost").length} | Approved drafts {drafts.filter(d=>!d.superseded&&d.status==="approved"&&leads.some(l=>l.id===d.lead_id&&d.revision===l.revision)).length}</p><Evaluation workspace={workspaceId}/></div>}
+          {workspaceId && userId && view === "reports" && <div className="panel report-detail"><dl>
+            <div><dt>Verified for drafting</dt><dd>{leads.filter(ready).length}</dd></div>
+            <div><dt>Drafts awaiting approval</dt><dd>{drafts.filter(d=>!d.superseded&&d.status==="draft"&&leads.some(l=>l.id===d.lead_id&&d.revision===l.revision&&ready(l))).length}</dd></div>
+            <div><dt>Below threshold</dt><dd>{leads.filter(l=>l.lead_score!==null&&l.lead_score<60).length}</dd></div>
+            <div><dt>Lost</dt><dd>{leads.filter(l=>l.status==="lost").length}</dd></div>
+            <div><dt>Approved drafts</dt><dd>{drafts.filter(d=>!d.superseded&&d.status==="approved"&&leads.some(l=>l.id===d.lead_id&&d.revision===l.revision)).length}</dd></div>
+          </dl><Evaluation workspace={workspaceId}/></div>}
           {workspaceId && userId && view === "reports" &&
             <UsageSummary userId={userId} refresh={usageRefresh} providers={providers} />}
 
@@ -636,7 +643,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           {view === "discovery" && (
             <section className="discovery-card">
               <div className="section-heading discovery-heading">
-                <div><div className="section-icon"><Icon name="search" /></div><div><h2>AI Command Centre</h2><p>Find buyers, research each company and score the opportunity automatically.</p></div></div>
+                <div><div className="section-icon"><Icon name="search" /></div><div><h2>Search for clients</h2><p>Find buyers, research each company and score the opportunity automatically.</p></div></div>
               </div>
               {(!searchConfigured || !providers.ai) && <p className="notice notice-warn" role="status">
                 Automatic discovery requires both search and AI to be configured.
@@ -647,6 +654,9 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                     onChange={e=>{setQuery(e.target.value);setPreview("")}}
                     placeholder="Find private hospitals in the UAE looking for a workflow automation partner. Check 50 sources."/>
                 </label>
+                <div className="examples" aria-label="Example searches">
+                {[["Schools in Delhi","Find private schools in Delhi NCR seeking admission automation."],["Healthcare in Canada","Find clinics in Canada seeking an online booking system."],["UK tenders","Find UK public tenders for software development."]].map(([name,prompt])=><button key={name} type="button" onClick={()=>{setQuery(prompt);setPreview("")}}>{name}</button>)}
+                </div>
                 <p>Describe the buyers and what they need. Review the plan before starting a search.</p>
                 <div className="ops-grid search-segments">
                 <label className="field"><span>Market</span><select value={market} onChange={(event) => setMarket(event.target.value as (typeof markets)[number])}>{markets.map((item) => <option key={item}>{item}</option>)}</select></label>
@@ -691,7 +701,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
 
           {view === "outreach" && (
             <section className="panel pipeline-panel">
-              <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Review Inbox</h2><p>{providers.v3.EMAIL_SENDING?"Review every message. Gmail requires separate approval.":"All drafts require human review. External sending is not enabled."}</p></div></div></div>
+              <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Review outreach</h2><p>{providers.v3.EMAIL_SENDING?"Review every message. Gmail requires separate approval.":"All drafts require human review. External sending is not enabled."}</p></div></div></div>
               {user && !dataLoading && !loadError && suggestions.length > 0 && <div className="draft-list">
                 <p>Suggested drafts are unsaved. Potential reflects fit and recorded activity. Only logged outcomes confirm meetings and sales.</p>
                 {suggestions.map(l => {
@@ -705,13 +715,13 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                 <button className="button button-outline" onClick={()=>editable?openDraft(l):openQualification(l)}>{editable?"Edit draft":review.procurement?"Review requirements":"Verify opportunity"}</button>
                 <button className="crm-link" onClick={async()=>{const result=await supabase?.rpc("record_outcome",{w:workspaceId,l:l.id,k:"Preview rejected",note:"Preview rejected"});if(result?.error)setDataError("Unable to reject preview");else refresh()}}>Reject preview</button>
               </article>})}</div>}
-              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 && suggestions.length === 0 ? <EmptyState title="No drafts yet" text="Check for an active opportunity with a business contact and no prior outreach or holds." action={() => setView("contacts")} actionLabel="Review contacts" /> : <div className="draft-list">{drafts.map((draft) => {
+              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 && suggestions.length === 0 ? <EmptyState title="No drafts yet" text="Check for an active opportunity with a business contact and no prior outreach or holds." action={() => setView("contacts")} actionLabel="Review contacts" /> : <ReviewWorkspace key={workspaceId} drafts={drafts} leads={leads}>{drafts.map((draft) => {
                 const linkedLead = leads.find((lead) => lead.id === draft.lead_id);
                 const verification=events.find(row=>row.lead_id===draft.lead_id && row.kind.startsWith("Contact "));
                 const recipient=displayContact(linkedLead?.intelligence,verification);
                 const hold=events.some(row=>row.lead_id===draft.lead_id&&row.kind==="Mailbox hold");
                 const eligible=!hold && linkedLead && !draft.superseded && draft.revision===linkedLead.revision && ready(linkedLead) && outreachReady(linkedLead.research_facts,linkedLead.lead_score,linkedLead.score_reasons) && !["won","lost"].includes(linkedLead.status);
-                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<><Assessment info={linkedLead.intelligence}/>{conversionDetails(linkedLead)}<ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
+                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<details className="review-context"><summary>Company and contact details · Fit {linkedLead.lead_score??"—"}</summary><Assessment info={linkedLead.intelligence}/>{conversionDetails(linkedLead)}<ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></details>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
                   {eligible && draft.status === "approved" && <div className="draft-actions">
                     {recipient.verified && draft.approved_contact && draft.approved_contact===verification?.id ? <>
                       <button className="button button-outline" onClick={async()=>{if(verification&&await canUseDraft(draft,verification.id)){
@@ -741,7 +751,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
                       <button className="button button-primary" disabled={reviewing || !sourceKey(linkedLead.source_url)} onClick={() => approveDraft(draft)}>Approve for {recipient.email||recipient.contactPage||recipient.phone}</button>)}
                   </div>}
                 </article>;
-              })}</div>}
+              })}</ReviewWorkspace>}
             </section>
           )}
 
@@ -826,7 +836,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           </select>
         </label>}
         {owner&&<label className="field">I verified the company, all claims and open vendor requirement against original sources. Valid through (earlier of deadline or 30 days, leave blank if uncertain)<input type="date" min={new Date(today).toISOString().slice(0,10)} max={new Date(today+30*86400000).toISOString().slice(0,10)} value={until} onChange={e=>setUntil(e.target.value)} /></label>}
-        <div className="criteria-list">{qualificationCriteria.map((item) => <div className="criterion" key={item.id}><label htmlFor={`rating-${item.id}`}>{item.label}<small style={{display:"block"}}>{rubrics[qualificationCriteria.indexOf(item)]}</small></label><select id={`rating-${item.id}`} value={qualificationRatings[item.id] ?? 0} onChange={(event) => setQualificationRatings((current) => ({ ...current, [item.id]: Number(event.target.value) }))}><option value={0}>0 · No evidence</option><option value={1}>1 · Weak signal</option><option value={2}>2 · Partial evidence</option><option value={3}>3 · Strong evidence</option><option value={4}>4 · Explicit requirement</option></select>{(qualificationRatings[item.id] ?? 0) > 0 && <input aria-label={`${item.label} source evidence`} value={qualificationEvidence[item.id] ?? ""} onChange={(event) => setQualificationEvidence((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Exact excerpt from the linked source" maxLength={500} required />}
+        <div className="criteria-list">{qualificationCriteria.map((item) => <div className="criterion" key={item.id}><label htmlFor={`rating-${item.id}`}>{item.label}<meter aria-label={item.label+" rating"} value={qualificationRatings[item.id]??0} max={4} min={0}/><small style={{display:"block"}}>{rubrics[qualificationCriteria.indexOf(item)]}</small></label><select id={`rating-${item.id}`} value={qualificationRatings[item.id] ?? 0} onChange={(event) => setQualificationRatings((current) => ({ ...current, [item.id]: Number(event.target.value) }))}><option value={0}>0 · No evidence</option><option value={1}>1 · Weak signal</option><option value={2}>2 · Partial evidence</option><option value={3}>3 · Strong evidence</option><option value={4}>4 · Explicit requirement</option></select>{(qualificationRatings[item.id] ?? 0) > 0 && <input aria-label={`${item.label} source evidence`} value={qualificationEvidence[item.id] ?? ""} onChange={(event) => setQualificationEvidence((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Exact excerpt from the linked source" maxLength={500} required />}
         {owner && <div>
           <select aria-label={item.label+" decision"} value={decisions[item.id]?.decision||""}
             onChange={e=>{

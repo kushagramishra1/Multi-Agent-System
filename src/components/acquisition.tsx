@@ -194,6 +194,19 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
     service: services,
     frequency: flags.AUTOMATED_DISCOVERY ? ["once", "daily", "weekly"] : ["once"],
   };
+  const advanced = [
+    "size",
+    "budgetMin",
+    "budgetMax",
+    "currency",
+    "threshold",
+    "exclusions",
+    "roles",
+    "requirements",
+    "tone",
+    "language",
+    "signals",
+  ];
   const title =
     view === "discovery"
       ? "Campaign planner"
@@ -210,7 +223,7 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
   )
     return null;
   return (
-    <section className="panel acquisition" aria-label={title}>
+    <section className="panel acquisition" tabIndex={-1} id={"campaign-" + view} aria-label={title}>
       <h2>{title}</h2>
       {view === "discovery" && (
         <>
@@ -224,6 +237,20 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
               onChange={(e) => setPrompt(e.target.value)}
             />
           </label>
+          <div className="examples">
+            {[
+              ["Private schools", "Find 20 private schools in Delhi NCR that need admission automation"],
+              [
+                "Software buyers",
+                "Find Canadian companies seeking a vendor for custom software development",
+              ],
+              ["Public procurement", "Find government tenders for web development in India"],
+            ].map(([name, brief]) => (
+              <button type="button" key={name} onClick={() => setPrompt(brief)}>
+                {name}
+              </button>
+            ))}
+          </div>
           <div className="draft-actions">
             <select
               aria-label="Campaign template"
@@ -252,39 +279,52 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
           {plan && (
             <fieldset disabled={busy}>
               <legend>Review search settings</legend>
-              <div className="campaign-fields">
-                {Object.entries(plan)
-                  .filter(([k]) => k !== "freeOnly")
-                  .map(([k, v]) => (
-                    <label className="field" key={k}>
-                      {labels[k] ?? k.charAt(0).toUpperCase() + k.slice(1)}
-                      {choices[k] ? (
-                        <select
-                          value={String(v)}
-                          onChange={(e) => setPlan({ ...plan, [k]: e.target.value })}
-                        >
-                          {choices[k].map((t) => (
-                            <option key={t}>{t}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type={typeof v === "number" ? "number" : "text"}
-                          value={String(v)}
-                          onChange={(e) =>
-                            setPlan({
-                              ...plan,
-                              [k]: typeof v === "number" ? Number(e.target.value) : e.target.value,
-                            })
-                          }
-                        />
-                      )}
-                    </label>
-                  ))}
-              </div>
+              {[false, true].map((extra) => {
+                const fields = (
+                  <div className="campaign-fields">
+                    {Object.entries(plan)
+                      .filter(([k]) => k !== "freeOnly" && advanced.includes(k) === extra)
+                      .map(([k, v]) => (
+                        <label className="field" key={k}>
+                          {labels[k] ?? k.charAt(0).toUpperCase() + k.slice(1)}
+                          {choices[k] ? (
+                            <select
+                              value={String(v)}
+                              onChange={(e) => setPlan({ ...plan, [k]: e.target.value })}
+                            >
+                              {choices[k].map((t) => (
+                                <option key={t}>{t}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type={typeof v === "number" ? "number" : "text"}
+                              value={String(v)}
+                              onChange={(e) =>
+                                setPlan({
+                                  ...plan,
+                                  [k]: typeof v === "number" ? Number(e.target.value) : e.target.value,
+                                })
+                              }
+                            />
+                          )}
+                        </label>
+                      ))}
+                  </div>
+                );
+                return extra ? (
+                  <details key="advanced">
+                    <summary>Advanced campaign preferences</summary>
+                    {fields}
+                  </details>
+                ) : (
+                  <section key="essential">{fields}</section>
+                );
+              })}
               <p>
                 Allocation must total 100%. Budget 0 means unknown. Free-only mode. Up to {plan.count}{" "}
-                companies. Business profiles use a configured map region or semantic search. Check provider usage in Settings.
+                companies. Business profiles use a configured map region or semantic search. Check
+                provider usage in Settings.
               </p>
               {flags.PRIVATE_DISCOVERY && (
                 <label className="field">
@@ -341,16 +381,20 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
         </button>
       )}
       {view === "outreach" && flags.INBOX_SYNC && (
-        <details>
-          <summary>Inbox ? {data.replies?.length ?? 0} recent replies</summary>
+        <details className="reply-list" id="campaign-inbox" tabIndex={-1}>
+          <summary>Inbox · {data.replies?.length ?? 0} recent replies</summary>
           {data.replies?.map((r, i) => (
             <article key={i}>
               <strong>
-                {leads.find((l) => l.id === r.lead_id)?.company_name} ? {r.classification.category}
+                {leads.find((l) => l.id === r.lead_id)?.company_name ?? "Saved prospect"}{" "}
+                <b>{r.classification.category.replaceAll("_", " ")}</b>
               </strong>
               <p>{r.classification.action}</p>
               {r.classification.response && (
-                <p>Suggested response for review ? {r.classification.response}</p>
+                <blockquote>
+                  <b>Suggested reply · unsent</b>
+                  <p>{r.classification.response}</p>
+                </blockquote>
               )}
             </article>
           ))}
@@ -358,6 +402,13 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
       )}
       {run ? (
         <>
+          <div className="campaign-info">
+            <h3>{run.plan.name}</h3>
+            <span>{run.state}</span>
+            <small>
+              Created {run.created_at.slice(0, 10)} · {run.plan.market} · {run.plan.frequency}
+            </small>
+          </div>
           <div className="draft-actions">
             <select
               aria-label="Saved campaign"
@@ -414,14 +465,14 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
               {stats.qualified} of {run.plan.count} requested leads qualified
             </strong>
           </p>
-          <p>
-            {["pending", "working", "done", "skipped", "dead"]
-              .map(
-                (s) =>
-                  data.rows.filter((j) => j.state === s).length + " " + (s === "dead" ? "failed" : s),
-              )
-              .join(" · ")}
-          </p>
+          <div className="progress-counts" aria-label="Campaign processing" role="status">
+            {["pending", "working", "done", "skipped", "dead"].map((s, i) => (
+              <div key={s}>
+                <strong>{data.rows.filter((j) => j.state === s).length}</strong>
+                {["Pending", "In progress", "Completed", "Skipped", "Failed"][i]}
+              </div>
+            ))}
+          </div>
           {stats.qualified < run.plan.count && (
             <p>
               Needs your attention · {stats.opportunities - stats.qualified} opportunities below
@@ -429,29 +480,38 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
               shortfall.
             </p>
           )}
-          {data.rows
-            .filter((j) => j.state !== "done" && j.state !== "skipped")
-            .map((j) => (
-              <p key={j.id}>
-                {j.kind} · {j.state} {j.last_error}{" "}
-                {j.state === "dead" && (
-                  <button
-                    className="crm-link"
-                    disabled={busy}
-                    onClick={() => act("retry", { job: j.id })}
-                  >
-                    Retry
-                  </button>
-                )}
-              </p>
-            ))}
-          {view === "reports" && (
-            <>
-              {Object.entries(stats.rates).map(([k, v]) => (
-                <p key={k}>
-                  {k} · {v}
+          <details open={data.rows.some((j) => j.state === "dead")}>
+            <summary>View processing details</summary>
+            {data.rows
+              .filter((j) => j.state !== "done" && j.state !== "skipped")
+              .map((j) => (
+                <p key={j.id}>
+                  {j.kind} · {j.state} {j.last_error}{" "}
+                  {j.state === "dead" && (
+                    <button
+                      className="crm-link"
+                      disabled={busy}
+                      onClick={() => act("retry", { job: j.id })}
+                    >
+                      Retry
+                    </button>
+                  )}
                 </p>
               ))}
+            {!data.rows.some((j) => j.state !== "done" && j.state !== "skipped") && (
+              <p>No pending or failed tasks.</p>
+            )}
+          </details>
+          {view === "reports" && (
+            <>
+              <div className="rate-grid">
+                {Object.entries(stats.rates).map(([k, v]) => (
+                  <p key={k}>
+                    {k}
+                    <strong>{v}</strong>
+                  </p>
+                ))}
+              </div>
               <p>Recorded revenue (INR) · {stats.revenue ?? "Unavailable"}</p>
               <details>
                 <summary>Qualified per group</summary>
@@ -544,7 +604,7 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
                       </p>
                       <p>
                         {r.summary} {r.site?.status} {r.site?.booking} {r.depth}
-                        {r.corroboration?.support && " · "+r.corroboration.support}
+                        {r.corroboration?.support && " · " + r.corroboration.support}
                         {r.corroboration?.contradiction && " · Conflicting evidence requires review"}
                       </p>
                       <a className="crm-link" href={r.source} target="_blank" rel="noreferrer">

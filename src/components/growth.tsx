@@ -195,11 +195,9 @@ export function Progress({ workspace }: { workspace: string }) {
     return () => clearInterval(timer);
   }, [workspace]);
   return (
-    <div role="status">
-      Workspace activity
-      {rows.map((row, i) => (
-        <p key={i}>{row}</p>
-      ))}
+    <div className="progress-live">
+      <div role="status"><progress aria-label="Discovery in progress"/> <strong>Discovery in progress</strong><p>{rows[0]??"Waiting for the first workspace update…"}</p></div>
+      {!!rows.length&&<details><summary>View processing details</summary><ol>{rows.map((row,i)=><li key={i}>{row}</li>)}</ol></details>}
     </div>
   );
 }
@@ -228,7 +226,7 @@ export function Assessment({
       ))}
       {g.breakdown.map((r) => (
         <p key={r.criterion}>
-          {r.criterion.replaceAll("_", " ")} ({r.weight}%){" "}
+          {r.criterion.replaceAll("_", " ")} ({r.weight}%){" "}{r.rating!==null&&<meter aria-label={r.criterion.replaceAll("_"," ")} min={0} max={4} value={r.rating}/>}
           {r.rating === null ? "Unknown" : r.rating + "/4"} {r.evidence}
         </p>
       ))}

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { DialogFocus } from "@/components/dialog-focus";
 import "./globals.css";
 import "./workspace.css";
+import "./redesign.css";
 
 export const metadata: Metadata = {
   title: "Kryntel.ai 3.0",
@@ -10,7 +12,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en">
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">{children}<DialogFocus/></body>
     </html>
   );
 }

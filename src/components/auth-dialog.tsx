@@ -21,6 +21,7 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
   const [screen, setScreen] = useState<Screen>(recoveryEmail ? "reset" : "password");
   const [email, setEmail] = useState(recoveryEmail ?? "");
   const [workspace, setWorkspace] = useState("");
+  const [visibleScreen, reveal] = useState<Screen|null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [challenge, setChallenge] = useState<Challenge>("signup");
@@ -154,12 +155,13 @@ export function AuthDialog({ onClose, initialMessage = "", recoveryEmail }: Prop
         </label>}
         {(screen === "password" || screen === "register" || screen === "reset") && <label className="field">
           {screen === "reset" ? "New password" : "Password"}
-          <input type="password" autoComplete={screen === "password" ? "current-password" : "new-password"}
+          <input type={visibleScreen===screen?"text":"password"} autoComplete={screen === "password" ? "current-password" : "new-password"}
             minLength={screen === "password" ? 1 : 8} disabled={busy} value={password} onChange={e => setPassword(e.target.value)} required />
         </label>}
         {screen === "reset" && <label className="field">Confirm new password
-          <input type="password" autoComplete="new-password" minLength={8} value={confirm} onChange={e => setConfirm(e.target.value)} required />
+          <input type={visibleScreen===screen?"text":"password"} autoComplete="new-password" minLength={8} value={confirm} onChange={e => setConfirm(e.target.value)} required />
         </label>}
+        {["password","register","reset"].includes(screen)&&<button type="button" className="visibility-control" aria-pressed={visibleScreen===screen} onClick={()=>reveal(visibleScreen===screen?null:screen)}>{visibleScreen===screen?"Hide password":"Show password"}</button>}
         <button className="button button-primary auth-submit" disabled={busy || !client || (sending && wait > 0)}>
           {busy ? "Please wait..." : sending && wait ? "Try again in " + wait + "s" : submitLabel}
         </button>

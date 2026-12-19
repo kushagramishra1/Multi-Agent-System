@@ -14,6 +14,13 @@ export function DiscoveryResults({ report, open }: Props) {
   return (
     <section className="run-results" aria-label="Agent results">
       <h3 role="status">{report.message}</h3>
+      {!!outcomes.length&&<div className="progress-counts">
+        <div><strong>{outcomes.length}</strong>Buyer results</div>
+        <div><strong>{outcomes.filter(r=>r.status==="scored").length}</strong>Scored</div>
+        <div><strong>{outcomes.filter(r=>r.status==="scored"&&r.qualified).length}</strong>Qualified</div>
+        <div><strong>{outcomes.filter(r=>r.status==="scored"&&r.drafted).length}</strong>Drafted</div>
+        <div><strong>{outcomes.filter(r=>r.status==="failed").length}</strong>Failed</div>
+      </div>}
       {!outcomes.length && (
         <p>
           Try a specific hiring request, tender or project announcement. Guides,
