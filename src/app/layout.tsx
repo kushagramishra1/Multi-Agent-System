@@ -3,7 +3,7 @@ import "./globals.css";
 import "./workspace.css";
 
 export const metadata: Metadata = {
-  title: "Kryntel Growth Desk",
+  title: "Kryntel.ai 3.0",
   description: "Evidence-first business development workspace for Kryntel.ai",
 };
 

@@ -2,15 +2,33 @@
 
 ## Run a campaign
 
-In **Lead discovery**, enter a public search, market and service. **Search & qualify** runs an interactive search. For daily research, a workspace owner selects at least one search provider and one model, then chooses **Schedule this search**. Confirm provider permissions before sharing public evidence. Search snippets may contain professional contact information.
+In **Search by prompt**, try “Find 5 private hospitals in Canada seeking software development partners. Check 50 sources.” Choose **Review plan** to check the country, service, sector and limits. An explicit source count overrides the dropdown for that plan. You can edit the plan before running it. **Source limit** ranges from 10 to 100 in steps of 10. **Target buyers** controls how many buyers to save. Discovery may finish early when it reaches that target or runs out of quota. Scheduled searches also respect the separate query limit.
 
-The Vercel schedule targets the 03:00 UTC hour (08:30 to 09:29 IST). Resuming a campaign queues it for the next eligible run. Check attempts, last start, last success and activity for execution evidence. Pausing prevents further worker writes. It cannot recall an in-flight provider request.
+Open **Discover** and enter a request in **AI Command Centre**. Select **Review plan**, verify the interpreted action, selected CRM records, search terms and limits, then approve the run. Discovery requires a supported service. A general CRM request is read-only. Open a previous task to reuse its results, then enter a follow-up. Contact and outreach commands write only through the existing permission checks. Research and qualification commands return suggestions for review. Keep the page open for interactive work. Reopen an interrupted task and retry unfinished work. Successful per-record steps are retained. A partially researched buyer can require a new provider call.
 
-Both paths process up to three new buyers per search, subject to time and quotas. The worker claims up to 15 campaigns per invocation. Each buyer needs a name and demand signal in the same result. Review source links, extracted facts, hypotheses and contact suggestions separately. See [provider limits](docs/OPERATING_COST_BREAKDOWN.md).
+To schedule a discovery plan, select **Schedule daily**. In **Scheduled Searches**, check the prefilled filters, local time, IANA zone, candidate limit and research limit. Authorize at least one configured search provider and one model, then select **Schedule this search**. Each owner manages their own schedules. **Run now** queues a worker claim. Pause to stop subsequent writes. Duplicates require fresh provider consent. Deleting a schedule keeps the execution history. Search terms are preferences unless enforced by a dedicated filter. The deadline offset requires a parsed deadline. Costs depend on actual provider subscriptions and quota.
+
+### Enable the minute worker
+
+1. Back up the database and apply all migrations in timestamp order through 20261219010000_command.sql. Deploy the matching application. Retain the existing worker secret hash, server CRON_SECRET and provider configuration.
+2. Enable Supabase Cron, pg_net and Vault. Store the full trusted production HTTPS URL ending in /api/agents as kryntel_worker_url in Vault and the matching CRON_SECRET as kryntel_cron_secret. Keep both outside version control. Run supabase/enable_minute_scheduler.sql as administrator. The Vercel daily invocation alone cannot provide arbitrary local execution times.
+3. Check a test schedule in an isolated environment. Verify a single claim, stage activity, terminal state and in-app notification. The worker checks due rows each minute and uses PostgreSQL time-zone conversion. Local clock gaps roll forward and repeated times use the standard-time occurrence. Dispatch depends on availability, network latency and quotas. A failed worker lease becomes retryable after five minutes. The worker enforces campaign consent on each call. Disable the schedule to cancel further activity.
+4. To roll back, pause schedules and run SELECT cron.unschedule('kryntel-minute'); in the SQL editor. Restore the previous app deployment. Preserve the new tables for history. The migration modifies worker functions and grants, so restoring the previous database behavior requires the pre-upgrade backup or a reviewed reverse migration. Reconcile any intervening records before restoring.
+
+
+Both paths use batches of up to three new buyers. Interactive runs request additional batches while deferred candidates remain. Scheduled runs process one bounded batch per claim. The target is a ceiling. Each query returns at most ten sources. A daily schedule allows up to four queries and three deep reviews under the existing execution limits. Rerun interrupted searches to skip saved URLs and opportunity references. Check workspace activity for progress and provider errors.
+
+Apply 20261219000000_growth.sql after the campaign migrations before enabling this version. Set the workspace seller profile under Settings. Only owners can read or change detailed profile values. Members running discovery without access will get unresolved checks. Missing capacity, unsupported restrictions and incomplete procurement notices require review. Open official portals to inspect full documents and submit manually. Never email portal-only buyers.
+
+The expandable V3 score is an automated assessment at discovery time. Existing V1/V2 owner review, source rechecks and founder approval remain required. Review Inbox previews are saved with lead intelligence. Approval applies to a versioned draft after owner review. Use the CRM to record actual outcomes, including rejected proposals and negative replies.
+
+CRM cohort v1 groups workspace opportunities by sector, service and opportunity type. Each outcome uses the first Sent event except proposal acceptance, which uses the first Proposal event. Windows are 30 days for positive replies, 60 for meetings and proposal acceptance, and 180 for wins. Missing outcomes in completed windows count as negatives. A minimum of 100 matured observations is required. The newest 20% validate the earlier rate. At least 60 training windows must close before validation begins and absolute calibration error must be at most ten percentage points. Intervals are Wilson 95% intervals. Missing or incomplete CRM records can bias estimates.
+
+The worker claims up to 15 campaigns per invocation. Each buyer needs a name and demand signal in the same result. Review source links, extracted facts, hypotheses and contact suggestions separately. See [provider limits](docs/OPERATING_COST_BREAKDOWN.md).
 
 ## Activity and reporting
 
-Use **Activity & opportunities** to record project deadlines, verified or rejected contacts, meetings and outcomes. The designated founder approves a specific saved draft and verified channel. Send manually only with permission. Record **Sent** once against that approved version. Distinguish a positive reply from a neutral one.
+Use **Activity & opportunities** to record project deadlines, verified or rejected contacts, meetings and outcomes. The designated founder approves a specific saved draft and verified channel. Send manually only with permission. Record **Sent** once against that approved version. Distinguish a positive reply from a neutral one. [Optional Gmail sync](docs/MAILBOX_INTEGRATION.md) requires separate consent.
 
 **Daily report & validation log** exports UTC activity on demand. Current scores update as research changes. Log actual provider, database and hosting invoices as Expense entries in INR. Record payments as Revenue. Daily cash totals reflect entry dates. Provider attempts are counted separately. For conversion analysis compare recorded activity by source with the targets in section 15 of the brief.
 
@@ -32,7 +50,7 @@ Check the [qualification and approval requirements](README.md#automated-acquisit
 
 ## Deployment
 
-Follow the [database migration guide](docs/DATABASE_MIGRATION_GUIDE.md). Interactive runs use the authenticated Supabase session. Daily runs require the worker credential. Provision a random 32-byte hex value as the server-only CRON_SECRET in Vercel production and local development as appropriate. Bind that same value through a privileged database connection using a parameterized query. Never commit it or expose it in a public variable.
+Follow the [database migration guide](docs/DATABASE_MIGRATION_GUIDE.md). Interactive runs use the authenticated Supabase session. Daily runs and evidence rechecks require the worker credential. Provision a random 32-byte hex value as the server-only CRON_SECRET in Vercel production and local development as appropriate. Bind that same value through a privileged database connection using a parameterized query. Never commit it or expose it in a public variable.
 
 ```sql
 insert into kryntel_private.worker(hash) values (sha256(convert_to($1,'UTF8')));

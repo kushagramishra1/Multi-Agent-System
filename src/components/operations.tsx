@@ -1,15 +1,12 @@
 import { useState, useEffect } from "react";
+import {Mailbox} from "./mailbox";
 import { getSupabaseClient } from "@/lib/supabase";
 import { type Contact, displayContact } from "@/lib/contacts.mts";
 import { sourceKey } from "@/lib/evidence.mts";
-import { buildDiscoverySearch } from "@/lib/discovery-query.mts";
+import {Schedules,type Preset} from "./schedules";
 import { dailyReport,businessReport } from "@/lib/report.mts";
 
 const providerNames = ["Tavily","Exa","Gemini","Groq"];
-type Campaign = {
-  id:string; query:string; market:string; service:string; enabled:boolean;
-  providers:string[]; last_run:string|null; state:string; checkpoint:string|null; attempts:number; last_success:string|null;
-};
 type Lead = {
   status:string;
   research_facts?:string|null;
@@ -31,14 +28,18 @@ type Lead = {
   };
 };
 type Props = {
+  preset?:Preset; inspect:(id:string)=>void;
+  maxResults:number;
+  growth:import("@/lib/growth.mts").Options;
   view: string;
   events: Entry[];
-  setEvents: (rows: Entry[]) => void;
   activity: { id: string; kind: string } | null;
   close: () => void;
   workspace: string;
   user: string;
   owner: boolean;
+  founder:boolean;
+  checkSource:(lead:string)=>Promise<string>;
   availableProviders:string[];
   leads: Lead[];
   drafts: { approved_contact?:string|null; revision?:number;superseded?:boolean; id: string; subject: string; lead_id: string; status: string }[];
@@ -49,6 +50,7 @@ type Props = {
 };
 export type Entry = {
   id: string;
+  run_id?:string|null;
   campaign_id?:string|null;
   created_at: string;
   kind: string;
@@ -57,7 +59,9 @@ export type Entry = {
   amount: number | null;
   due: string | null;
 };
+const outcomes=["Negative reply","Meeting completed","Proposal accepted","Rejection reason"];
 const kinds = [
+  ...outcomes,
   "Note",
   "Contact verified",
   "Contact rejected",
@@ -78,26 +82,23 @@ const kinds = [
 export function Operations({
   view,
   events,
-  setEvents,
   activity,
   close,
   workspace,
   user,
   owner,
+  founder,
+  checkSource,
   availableProviders,
   leads,
   drafts,
-  query,
+  query, growth,maxResults,preset,inspect,
   market,
   service,
   refresh,
 }: Props) {
   const db = getSupabaseClient()!;
 
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [allowed,setAllowed] = useState<string[]>([]);
-  const canSchedule = allowed.some(p=>p==="Tavily"||p==="Exa") &&
-    allowed.some(p=>p==="Gemini"||p==="Groq");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [selected, setSelected] = useState(activity?.id ?? "");
@@ -112,40 +113,6 @@ export function Operations({
   );
   const report = view==="reports"||activity?dailyReport(day, leads, events):{due:[],text:""};
   if(view==="reports")report.text+="\n\n"+businessReport(day,leads,events);
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      const rows: Entry[] = [];
-      for (let i = 0; ; i += 500) {
-        const { data, error } = await db
-          .from("activity")
-          .select("*")
-          .eq("workspace_id", workspace)
-          .order("created_at", { ascending: false })
-          .order("id")
-          .range(i, i + 499);
-        if (!active) return;
-        if (error) {
-          setMessage(error.message);
-          return;
-        }
-        rows.push(...data);
-        if (data.length < 500) break;
-      }
-      if (active) setEvents(rows);
-      if (!owner) return;
-      const result = await db.from("campaigns").select("*")
-        .eq("workspace_id", workspace).order("id");
-      if (active) {
-        if(result.error) setMessage("Campaigns unavailable. Check the automation migration.");
-        else setCampaigns(result.data);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [workspace, db, leads, drafts, setEvents, owner]);
   async function execute(action: () => Promise<string>) {
     setBusy(true);
     setMessage("");
@@ -162,13 +129,25 @@ export function Operations({
       setBusy(false);
     }
   }
-  const config = {
-    workspace_id: workspace,
-    user_id: user,
-    query: query.trim(),
-    market,
-    service,
-  };
+  const attempted=useState(()=>new Set<string>())[0];
+  useEffect(()=>{
+    if(!founder||view!=="followups"||activity)return;
+    async function prepare(){
+      const due=dailyReport(new Date().toISOString().slice(0,10),leads,events).due;
+      for(const reminder of due.slice(0,5)){
+        const target=reminder.lead_id;
+        if(!target||attempted.has(target+reminder.created_at)||!leads.some(l=>l.id===target&&l.status==="contacted"))continue;
+        attempted.add(target+reminder.created_at);
+        const issue=await checkSource(target);
+        if(issue){setMessage(issue);continue}
+        const result=await db.rpc("prepare_due",{w:workspace,target});
+        if(result.error)setMessage("Review contact, permissions and evidence before following up.");
+        if(result.data===1){setMessage("Follow-up prepared for founder approval.");refresh()}
+      }
+    }
+    void prepare();
+  },[activity,attempted,checkSource,db,events,founder,leads,refresh,view,workspace]);
+
   return (
     <div className={activity ? "modal-backdrop" : ""}>
       <section
@@ -176,9 +155,10 @@ export function Operations({
           activity ? "modal operations crm-activity" : "panel operations"
         }
         hidden={
-          !activity && !["discovery", "sources", "reports"].includes(view)
+          !activity && !["discovery", "sources", "reports","followups"].includes(view)
         }
       >
+        {!activity&&view==="followups"&&<p>Due reminders use CRM history. Check replies before approving any draft.</p>}
         {activity && (
           <button
             type="button"
@@ -189,57 +169,7 @@ export function Operations({
             ×
           </button>
         )}
-        {!activity && view === "discovery" && (
-          <>
-            {owner && (
-              <div>
-                <h3>Daily research</h3>
-                <p>Queue the current search for the 03:00 UTC hour (08:30–09:29 IST). Each campaign requests recent results and scores up to three new buyers, subject to time and daily quotas.</p>
-                <p><strong>{market} &middot; {service}</strong> &middot; {query || "Enter a search above"}</p>
-                <fieldset>
-                  <legend>Allow these providers to process the query and public evidence</legend>
-                  <div className="ops-row">
-                    {providerNames.map(name=><label key={name}>
-                      <input type="checkbox" disabled={!availableProviders.includes(name)} checked={allowed.includes(name)}
-                        onChange={e=>setAllowed(e.target.checked?[...allowed,name]:allowed.filter(n=>n!==name))}/> {name}{!availableProviders.includes(name) && " (unavailable)"}
-                    </label>)}
-                  </div>
-                  <p>Choose at least one configured search provider (Tavily or Exa) and one model (Gemini or Groq). No buyer contact, platform login or commercial decision is automated.</p>
-                  <button className="button button-primary"
-                    disabled={busy || !canSchedule || !query.trim() || query.length>240 || !buildDiscoverySearch(query,market,service)}
-                    onClick={()=>execute(async()=>{
-                      const {error,data}=await db.from("campaigns").insert({...config,enabled:true,providers:allowed}).select().single();
-                      if(error) throw Error(error.code==="23505"?"This search already exists. Resume it below.":error.message);
-                      setCampaigns(rows=>[...rows,data]);
-                      setAllowed([]);
-                      return "Daily research authorized.";
-                    })}>Schedule this search</button>
-                </fieldset>
-                {campaigns.map(c=><article key={c.id}>
-                  <strong>{c.market} &middot; {c.service}</strong> &middot; {c.query}
-                  <p>{c.enabled?"Active":"Paused"} &middot; {c.providers?.join(", ")||"Choose providers above"} &middot; Last started {c.last_run?new Date(c.last_run).toLocaleString():"Never"}</p>
-                  <p>State · {c.state} · Attempts {c.attempts} · Last success {c.last_success?new Date(c.last_success).toLocaleString():"None"}</p>
-                  {c.checkpoint && <p>{c.checkpoint}</p>}
-                  {c.enabled && (c.state==="failed"||c.state==="running") && c.attempts<3 &&
-                    <button className="button button-outline" disabled={busy} onClick={()=>execute(async()=>{
-                      const {error}=await db.rpc("retry_campaign",{target:c.id});
-                      if(error)throw Error("Only failed runs or runs interrupted for five minutes can be requeued.");
-                      return "Queued for the next authorized worker invocation. Saved opportunities are skipped.";
-                    })}>Requeue failed or interrupted search</button>}
-                  <button className="button button-outline" disabled={busy||(!c.enabled&&!canSchedule)}
-                    onClick={()=>execute(async()=>{
-                      const change=c.enabled?{enabled:false}:{enabled:true,providers:allowed};
-                      const {error,data}=await db.from("campaigns").update(change).eq("workspace_id",workspace).eq("id",c.id).select().single();
-                      if(error) throw Error(error.message);
-                      setCampaigns(rows=>rows.map(row=>row.id===c.id?data:row));
-                      setAllowed([]);
-                      return c.enabled?"Search paused.":"Search resumed with selected providers.";
-                    })}>{c.enabled?"Pause search":"Resume with selected providers"}</button>
-                </article>)}
-              </div>
-            )}
-          </>
-        )}
+        {!activity&&view==="discovery"&&owner&&<Schedules key={preset?.token??workspace} workspace={workspace} user={user} providers={availableProviders} maxResults={maxResults} base={{query,growth,market,service}} preset={preset} events={events} inspect={inspect} refresh={refresh}/>}
         {message && (
           <p role="status" className="notice">
             {message}
@@ -265,6 +195,7 @@ export function Operations({
                     ))}
                   </select>
                 </label>
+                {founder&&lead&&<Mailbox key={lead.id} workspace={workspace} lead={lead.id} email={details.verified?details.email:undefined}/>}
                 {intel && Object.keys(intel).length > 0 && (
                   <article>
                     <b>Agent findings · verify against sources</b>
@@ -292,6 +223,29 @@ export function Operations({
                     ))}
                   </article>
                 )}
+                {owner&&lead&&intel?.pages?.length&&!history.some(e=>e.kind==="Company identity")?
+                  <details><summary>Confirm company identity</summary>
+                   <form onSubmit={e=>{
+                    e.preventDefault();
+                    const form=new FormData(e.currentTarget);
+                    void execute(async()=>{
+                      const {error}=await db.rpc("link_company",{l:lead.id,existing_lead:form.get("existing")||null,source:form.get("source")});
+                      if(error)throw Error(error.message);
+                      refresh();return "Company identity linked. Opportunities remain separate.";
+                    });
+                   }}>
+                    <label className="field">Official page naming this business
+                     <select name="source">{intel.pages.map(p=><option key={p.url}>{p.url}</option>)}</select>
+                    </label>
+                    <label className="field">Same legal entity
+                     <select name="existing"><option value="">Use exact name and domain or create a new record</option>
+                      {leads.filter(l=>events.some(e=>e.lead_id===l.id&&e.kind==="Company identity")).map(l=><option key={l.id} value={l.id}>{l.company_name} · {l.source_url}</option>)}
+                     </select>
+                    </label>
+                    <label><input type="checkbox" required/> I verified the legal entity and domain. Subsidiaries remain separate.</label>
+                    <button type="submit" disabled={busy}>Confirm identity</button>
+                   </form>
+                  </details>:null}
                 <form
                   key={lead?.id + "-" + kind}
                   onSubmit={(e) => {
@@ -299,15 +253,19 @@ export function Operations({
                     const form = e.currentTarget;
                     const data = new FormData(form);
                     void execute(async () => {
-                      const { error } = await db.rpc("record_event", {
+                      if(kind==="Sent"&&lead){
+                        const issue=await checkSource(lead.id);
+                        if(issue)throw Error(issue);
+                      }
+                      const { error } = outcomes.includes(kind)?await db.rpc("record_outcome",{w:workspace,l:lead?.id,k:kind,note:data.get("note")||kind}):await db.rpc("record_event", {
                         w: workspace,
-                        l: kind === "Expense" ? null : lead?.id,
+                        l: kind === "Expense" && !data.has("allocate") ? null : lead?.id,
                         k: kind,
                         note: [...data.entries()]
                           .filter(
                             ([key, value]) =>
                               value &&
-                              !["date", "amount", "draft"].includes(key),
+                              !["date", "amount", "draft","allocate"].includes(key),
                           )
                           .map(([key, value]) =>
                             key === "note" ? value : key + " - " + value,
@@ -407,6 +365,7 @@ export function Operations({
                       </select>
                     </label>
                   )}
+                  {kind==="Expense"&&lead&&<label><input type="checkbox" name="allocate"/> Attribute this expense only to {lead.company_name}</label>}
                   {kind==="Expense" && <label className="field">Provider
                     <select name="Provider"><option value="">Other expense</option>
                     {providerNames.map(p=><option key={p}>{p}</option>)}</select>

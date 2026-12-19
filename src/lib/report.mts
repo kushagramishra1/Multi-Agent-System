@@ -15,6 +15,8 @@ type Lead = {
   discovered_at: string;
   intelligence?: {
     project?: string;
+    provider?:string;
+    sourceType?:string;
     market?:string;
     opportunityType?:string;
     signal?: string;
@@ -42,7 +44,7 @@ export function dailyReport(day: string, leads: Lead[], events: Entry[]) {
       !events.some(
         (c) =>
           c.lead_id === e.lead_id &&
-          ["Completed", "Won", "Lost"].includes(c.kind) &&
+          ["Completed","Reply","Positive reply","Contact rejected","Meeting","Won","Lost","Mailbox hold"].includes(c.kind) &&
           c.created_at > e.created_at &&
           c.created_at.slice(0, 10) <= day,
       ),
@@ -213,5 +215,45 @@ export function businessReport(day:string,leads:Lead[],events:Entry[]){
     "Current research and verification applied to discovery cohort. Counts include revisions.",
     "Positive response among leads with a recorded send in the same window",
     "By search market",...breakdown(l=>l.intelligence?.market||"Unknown"),"By original source",...breakdown(source),
+    "Discovery cohort · outcomes through report date · distinct opportunities",
+    ...sourceFunnel(day,cohort,events,qualified),
   ].join("\n");
+}
+
+export function sourceFunnel(day:string,cohort:Lead[],events:Entry[],qualified:Lead[]){
+  const lines:string[]=[];
+  const missing="Not evaluated";
+  const rate=(n:number,d:number)=>d?(100*n/d).toFixed(1)+"%":missing;
+  const dimensions:Record<string,(l:Lead)=>string>={
+    Source:l=>{try{return new URL(l.source_url).hostname}catch{return "Unknown"}},
+    Category:l=>l.intelligence?.sourceType||"Unclassified",
+    Provider:l=>l.intelligence?.provider||"Unknown"
+  };
+  for(const [label,key] of Object.entries(dimensions)){
+    for(const group of new Set(cohort.map(key))){
+      const ids=new Set(cohort.filter(l=>key(l)===group).map(l=>l.id));
+      const rows=events.filter(e=>e.lead_id&&ids.has(e.lead_id)&&e.created_at.slice(0,10)<=day)
+        .sort((a,b)=>a.created_at.localeCompare(b.created_at));
+      const count=(...kinds:string[])=>new Set(rows.filter(e=>kinds.includes(e.kind)).map(e=>e.lead_id)).size;
+      const contacts=new Map<string|null,string>();
+      const sent=new Set<string|null>(),replies=new Set<string|null>(),positive=new Set<string|null>();
+      for(const e of rows){
+        if(e.kind.startsWith("Contact "))contacts.set(e.lead_id,e.kind);
+        if(e.kind==="Sent")sent.add(e.lead_id);
+        if(sent.has(e.lead_id)&&["Reply","Positive reply"].includes(e.kind))replies.add(e.lead_id);
+        if(sent.has(e.lead_id)&&e.kind==="Positive reply")positive.add(e.lead_id);
+      }
+      const money=(k:string)=>rows.filter(e=>e.kind===k).reduce((sum,e)=>sum+Number(e.amount||0),0);
+      const q=new Set(qualified.filter(l=>ids.has(l.id)).map(l=>l.id)).size;
+      const cost=money("Expense");
+      const winners=new Set(cohort.filter(l=>ids.has(l.id)&&l.status==="won"&&rows.some(e=>e.lead_id===l.id&&e.kind==="Won")).map(l=>l.company_name.trim().toLowerCase()));
+      lines.push(label+" · "+group+" · discovered "+ids.size+" · qualified "+q+" ("+rate(q,ids.size)+")",
+        "Contacts verified "+[...contacts.values()].filter(k=>k==="Contact verified").length+" · approved "+count("Approved")+" · sent "+sent.size+
+        " · replies "+replies.size+" ("+rate(replies.size,sent.size)+") · positive "+positive.size+" ("+rate(positive.size,sent.size)+")",
+        ["Meeting","Proposal","Negotiation","Won"].map(k=>k+" "+count(k)+" ("+rate(count(k),ids.size)+")").join(" · "),
+        "INR revenue "+(money("Revenue")||missing)+" · recorded expenses "+(cost||missing)+" · per qualified "+(q&&cost?(cost/q).toFixed(2):missing)+
+        " · per winning company "+(winners.size&&cost?(cost/winners.size).toFixed(2):missing));
+    }
+  }
+  return lines;
 }

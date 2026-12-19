@@ -7,7 +7,7 @@ import {
   validSourceLimit,
 } from "../src/lib/source-budget.mts";
 import { runDiscoveryBatches } from "../src/lib/discovery-batches.mts";
-import { interpret } from "../src/lib/command.mts";
+import { interpret, settings } from "../src/lib/command.mts";
 import { parseFilters } from "../src/lib/filters.mts";
 import { options, sectorQuery } from "../src/lib/growth.mts";
 import { discoverLeads, searchAndQualify } from "../src/lib/agents.mts";
@@ -108,6 +108,49 @@ test("each budget uses distinct provider queries of at most ten results", () => 
         );
     }
   assert.equal(sourceRequests(options(), 100, 4).length, 4);
+});
+test("scheduled candidate limits apply after source review and query limits still apply", async () => {
+  let queries = 0;
+  let reviewed = 0;
+  const { sources, buyers } = await discoverLeads(
+    "software",
+    base.market,
+    base.service,
+    [],
+    {
+      settings: settings({ queries: 2, buyers: 1 }),
+      growth: options({ sector: "private" }),
+      log: async () => {},
+      search: async ({ limit }) => {
+        const page = ++queries;
+        return Array.from({ length: limit }, (_, i) => ({
+          title: page === 1 ? "Supplier directory" : i === 0 ? "Acme" : "Beta",
+          snippet: "Seeking software vendor",
+          url: "https://buyer.example/" + page + "/" + i,
+        }));
+      },
+      model: async (_, { candidates }) => {
+        reviewed += candidates.length;
+        return {
+          candidates: candidates
+            .filter((c) => c.title !== "Supplier directory")
+            .map((c) => ({
+              index: c.index,
+              company: c.title,
+              signal: c.snippet,
+              kind: "project",
+            })),
+        };
+      },
+    },
+    [],
+    100,
+  );
+  assert.equal(queries, 2);
+  assert.equal(reviewed, 20);
+  assert.equal(sources.length, 20);
+  assert.equal(buyers.length, 1);
+  assert.equal(buyers[0].source.url, "https://buyer.example/2/0");
 });
 test("100-source interactive discovery actually checks all 100 with bounded model inputs", async () => {
   let sequence = 0,

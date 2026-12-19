@@ -1,3 +1,19 @@
+# Release decision, 18 December 2026
+
+**NO-GO for a live acquisition pitch or production release. Conditional GO for a clearly labeled technical walkthrough.**
+
+|Area|Decision and evidence|
+|---|---|
+|Software|Partial. Branch feature/pitch-controls extends the 5672de3 baseline. Local checks passed 71 Node tests including migrations and transactional RLS scenarios, 5 Playwright cases, lint, typecheck and build. Browser account and search paths use fixtures.|
+|Technical pitch|Conditional. Show cached public notices, blocked cases and measured counters. No signed-in rehearsal sign-off.|
+|Independent evaluation|Blocked. 100 distinct UK notices, 7 development ratings, 0 independent labels.|
+|Commercial production|Blocked. No cost reconciliation, permitted commercial host confirmation, live mailbox test, isolated hosted acceptance or scheduled execution evidence.|
+|Client acquisition|No demonstrated conversion. Two Indian directory matches failed opportunity review. No UK match survived. The later India attempt was throttled.|
+
+See [trial evidence](FOUNDER_TRIAL_REPORT.md), [contact controls](CONTACT_DISCOVERY.md), [automation and rollback](CONTROLLED_AUTOMATION.md), [mailbox limits](MAILBOX_INTEGRATION.md), [analytics](LEAD_SOURCE_ANALYTICS.md), [scoring](SCORING_MODEL_COMPARISON.md) and [required actions](MANUAL_ACTIONS.md). Initial implementation commit 1a502b0 had a test assertion reading the wrong level of the contact result. The follow-up corrects that assertion and checks approval again before opening a mail client. Verify the final branch CI and Preview before any promotion. Production remains unchanged.
+
+## Historical record through 17 December
+
 # NO-GO for a complete live founder pitch
 
 A guided technical walkthrough with labeled fixtures and cached notices is possible. A successful build cannot establish relevance, deliverability or commercial readiness.

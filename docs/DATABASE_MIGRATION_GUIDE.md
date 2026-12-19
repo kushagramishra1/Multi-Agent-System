@@ -1,6 +1,6 @@
 # Supabase migration
 
-Follow [production deployment and recovery](PRODUCTION_DEPLOYMENT_GUIDE.md) and [founder setup](MANUAL_ACTIONS.md). Fresh installations require every migration in filename order. On existing databases reconcile direct SQL changes with CLI history before applying only pending migrations.
+Follow [production deployment and recovery](PRODUCTION_DEPLOYMENT_GUIDE.md) and [founder setup](MANUAL_ACTIONS.md). Fresh installations require every migration in filename order. On existing databases reconcile direct SQL changes with CLI history before applying only pending migrations. After campaign automation the current sequence covers pitch controls, company identity and campaign resume.
 
 1. Confirm the target reference in Supabase Settings and take a restorable backup of schema, auth and data. Rehearse restoration in an isolated project. Pause campaigns and workspace writes during cutover.
 2. In SQL Editor check migration history with `select version from supabase_migrations.schema_migrations order by version;` if managed by CLI. For editor installs also inspect actual tables, triggers and functions. Never blindly replay files. A new project needs every migration in filename order. Before V2, verify the eight preceding migrations through 20261216000000_username_login.sql.

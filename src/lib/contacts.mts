@@ -112,7 +112,49 @@ export function publicContact(
   };
 }
 
-export type Contact = Partial<ReturnType<typeof publicContact>>;
+export async function rankedContacts(company:string,pages:Source[],response:Record<string,unknown>,
+  check?: (domain:string)=>Promise<string>) {
+  const selected=publicContact(company,pages,response);
+  const candidates=pages.flatMap((page,contactIndex)=>{
+    if(!associated(company,page))return [];
+    const text=page.title+"\n"+page.snippet;
+    const emails=text.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)??[];
+    return [...emails.slice(0,10),""].flatMap(email=>{
+      const chosen=contactIndex===response.contactIndex && selected.email===email;
+      if(email&&/\b(ignore (previous|all)|system prompt|portal support|third.party directory)\b/i.test(text))return [];
+      const info=chosen?selected:publicContact(company,[page],{contactIndex:0,email});
+      if(email&&!info.email || !hasRoute(info)&&!info.person)return [];
+      const domain=info.email.split("@")[1]?.toLowerCase();
+      const host=new URL(page.url).hostname.toLowerCase();
+      const aligned=!!domain&&(host===domain||host.endsWith("."+domain));
+      if(!chosen&&email&&(!aligned||! /^(procurement|tenders?|bids?|business|info|contact|enquiries|partners?|sales|office)@/i.test(email)))return [];
+      const supported=!!info.person&&!!info.role&&text.split(/[;|\n]/).some(line=>
+        line.includes(info.person)&&line.includes(info.role)&&(!email||line.includes(email)));
+      const priority=(aligned?4:0)+(/^(procurement|bids?|tenders?)@/i.test(email)?3:0)+
+        (supported?3:0)+(chosen?1:0)+(info.email||info.phone?2:0);
+      return [{...info,person:supported?info.person:"",role:supported?info.role:"",
+        aligned,supported,priority,domain}];
+    });
+  }).sort((a,b)=>b.priority-a.priority);
+  const seen=new Set<string>();
+  const lookups=new Map<string,Promise<string>>();
+  const unique=candidates.filter(c=>{
+    const key=(c.email||c.phone.replace(/\D/g,"")||c.contactPage||c.person).toLowerCase();
+    if(seen.has(key))return false;
+    seen.add(key);return true;
+  }).slice(0,5);
+  const contactCandidates=await Promise.all(unique.map(async c=>{
+    if(c.domain&&check&&!lookups.has(c.domain))lookups.set(c.domain,check(c.domain).catch(()=>"MX unconfirmed"));
+    return {...c,mx:c.domain?await lookups.get(c.domain)??"MX unchecked":"",checkedAt:new Date().toISOString()};
+  }));
+  const primary=contactCandidates[0];
+  return {...(primary?{person:primary.person,role:primary.role,email:primary.email,phone:primary.phone,
+    contactSource:primary.contactSource,contactPage:primary.contactPage,contactEvidence:primary.contactEvidence}:publicContact(company,pages,{})),contactCandidates};
+}
+
+export type Contact = Partial<ReturnType<typeof publicContact>> & {
+  contactCandidates?:Awaited<ReturnType<typeof rankedContacts>>["contactCandidates"];
+};
 export function hasRoute(info?: Contact) {
   return Boolean(info?.email || info?.phone || info?.contactPage);
 }

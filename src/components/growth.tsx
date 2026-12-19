@@ -1,5 +1,90 @@
 import { sourceLimits, defaultSources } from "@/lib/source-budget.mts";
-import type { Options } from "@/lib/growth.mts";
+import { useEffect, useState } from "react";
+import { getSupabaseClient } from "@/lib/supabase";
+import { fields, type Seller, type Options, type evaluate } from "@/lib/growth.mts";
+import { services } from "@/lib/services";
+
+export function SellerForm({ workspace }: { workspace: string }) {
+  const [profile, set] = useState<Seller | null>(null);
+  const [message, status] = useState("Loading owner settings...");
+  useEffect(() => {
+    let active = true;
+    const db = getSupabaseClient()!;
+    void db
+      .from("seller_profiles")
+      .select("profile")
+      .eq("workspace_id", workspace)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) status("Profile unavailable. Check migrations.");
+        else {
+          set(data?.profile ?? {});
+          status("Only workspace owners can save changes.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [workspace]);
+  return (
+    <details className="growth-profile">
+      <summary>Seller business profile</summary>
+      <p role="status">{message}</p>
+      <p>
+        Leave unknown values blank or enter unavailable or not applicable. Enter amounts in INR
+        without separators.
+      </p>
+      {profile && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const profile = Object.fromEntries(new FormData(e.currentTarget));
+            const { error } = await getSupabaseClient()!
+              .from("seller_profiles")
+              .upsert({ workspace_id: workspace, profile });
+            status(
+              error
+                ? "Save failed. Check owner access and profile size."
+                : "Profile saved for future runs.",
+            );
+          }}
+        >
+          {fields.map((key) => (
+            <label className="field" key={key}>
+              {key}
+              {key === "Services" ? (
+                <>
+                  <small>Separate these services with commas</small>
+                  <small>{services.join(", ")}</small>
+                </>
+              ) : null}
+              {["Delivery capacity", "International delivery", "GST", "MSME", "GeM"].includes(
+                key,
+              ) ? (
+                <select name={key} defaultValue={profile[key] ?? ""}>
+                  <option value="">Unknown</option>
+                  {["Yes", "No", "Unavailable", "Not applicable"].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  name={key}
+                  maxLength={700}
+                  defaultValue={profile[key] ?? ""}
+                  placeholder="Unknown"
+                />
+              )}
+            </label>
+          ))}
+          <button className="button button-primary">Save profile</button>
+          <p role="status">{message}</p>
+        </form>
+      )}
+    </details>
+  );
+}
 
 export function SourceLimit({
   value = defaultSources,
@@ -71,6 +156,82 @@ export function DiscoveryControls({
           </select>
         </label>
       )}
+      <label className="field">
+        Eligibility
+        <select
+          value={Number(value.strict)}
+          onChange={(e) => change({ ...value, strict: e.target.value === "1" })}
+        >
+          <option value="0">Check published terms</option>
+          <option value="1">Also require deadline</option>
+        </select>
+      </label>
     </div>
+  );
+}
+
+export function Progress({ workspace }: { workspace: string }) {
+  const [rows, set] = useState<string[]>([]);
+  useEffect(() => {
+    const start = new Date().toISOString();
+    const timer = setInterval(async () => {
+      const { data } = await getSupabaseClient()!
+        .from("activity")
+        .select("detail")
+        .eq("workspace_id", workspace)
+        .eq("kind", "Agents")
+        .gte("created_at", start)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (data)
+        set(
+          data
+            .map((r) => r.detail)
+            .filter((s) => !s.startsWith("Provider {"))
+            .slice(0, 4),
+        );
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [workspace]);
+  return (
+    <div role="status">
+      Workspace activity
+      {rows.map((row, i) => (
+        <p key={i}>{row}</p>
+      ))}
+    </div>
+  );
+}
+
+export function Assessment({
+  info,
+}: {
+  info?: { growth?: ReturnType<typeof evaluate>; project?: string; signal?: string };
+}) {
+  const g = info?.growth;
+  if (!g) return null;
+  return (
+    <details className="growth-score">
+      <summary>
+        {g.sector} / V3 {g.score} / {g.status.replaceAll("_", " ")}
+      </summary>
+      <p>{info?.project || info?.signal}</p>
+      <p>
+        {g.classification} · {g.coverage}% evidence coverage · {g.potential}
+      </p>
+
+      {g.checks.map((r, i) => (
+        <p key={i}>
+          {r.requirement} / {r.capability} / {r.comparison}
+        </p>
+      ))}
+      {g.breakdown.map((r) => (
+        <p key={r.criterion}>
+          {r.criterion.replaceAll("_", " ")} ({r.weight}%){" "}
+          {r.rating === null ? "Unknown" : r.rating + "/4"} {r.evidence}
+        </p>
+      ))}
+      <small>Checked {g.checkedAt}</small>
+    </details>
   );
 }

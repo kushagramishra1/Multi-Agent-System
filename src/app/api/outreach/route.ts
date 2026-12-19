@@ -9,6 +9,7 @@ import {
   outreachReady,
 
 } from "@/lib/agents.mts";
+import {revalidate} from "@/lib/revalidate";
 import { ready, compose } from "@/lib/grounded.mts";
 import { sourceKey } from "@/lib/evidence.mts";
 import { NextResponse } from "next/server";
@@ -126,6 +127,10 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   try {
+    const issue=await revalidate(auth,leadId);
+    if(issue)return NextResponse.json({error:issue},{status:409});
+    const allowed=await auth.db.rpc("communication_clear",{l:leadId,follow_up:format==="Follow-up"});
+    if(allowed.data!==true)return NextResponse.json({error:"Check deadline, replies and contact history before drafting."},{status:409});
     const { data: history, error: historyError } = await auth.db
       .from("activity")
       .select("kind,created_at,due")

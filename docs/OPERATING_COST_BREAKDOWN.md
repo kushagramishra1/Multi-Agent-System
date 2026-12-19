@@ -1,3 +1,9 @@
+# 18 December usage snapshot
+
+Production SQL counters across stored days totaled 50 Tavily attempts and 51 Gemini attempts. Separate local trials made 12 Tavily calls, 8 Gemini calls and 4 Groq calls. The search trials returned 23 successful provider responses and one Groq 429. Seven more Gemini calls yielded frozen development ratings. Local total attempts were 31. No local Exa or mailbox call was recorded in this run. Do not combine independent counters as a provider invoice.
+
+No provider dashboard, token, credit, SMTP, storage, egress or invoice reconciliation was completed. Amount billed and estimated total are Not evaluated. Do not present zero as actual spend. Record provider, UTC window, requests, successes, failures, credits, input and output tokens, plan, currency, taxes and invoice reference separately. Check [Vercel Hobby restrictions](https://vercel.com/docs/plans/hobby) before any commercial acquisition.
+
 # Resource and cost ledger · December 2026
 
 |Resource|What the team can measure|Cost evidence and control|

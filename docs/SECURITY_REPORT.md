@@ -1,3 +1,7 @@
+# Review branch, 18 December
+
+Local PGlite exercised account isolation, membership changes, founder-only approval, the second user's inability to read founder token or message rows, reply suppression and prevention of re-opening an already sent draft. Crypto tests reject altered ciphertext and incorrect scope. Browser OTP cases use mocks. Anonymous Production checks returned 401 for four POSTs and agent GET. There was no signed-in two-account hosted test, real recovery, session expiry, mailbox authorization or cross-workspace export trial. Do not infer hosted security acceptance from these results.
+
 # Campaign release security verification · 17 December
 
 Local PostgreSQL fixtures exercise buyer evidence, score arithmetic, owner-only review, designated founder approval, latest contact permission, stale draft rejection, tenant separation, campaign claim replay and denial of unapproved providers. The browser exposes a manual email link only for approved, matched contacts. There is no automatic delivery integration. Keep confidential material out of prompts. No application key belongs in client props.

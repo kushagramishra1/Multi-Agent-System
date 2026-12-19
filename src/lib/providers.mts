@@ -1,5 +1,5 @@
-import { matchesSector, type Options } from "./growth.mts";
-import { providerPageSize } from "./source-budget.mts";
+import {providerPageSize} from "./source-budget.mts";
+import {matchesSector,type Options} from "./growth.mts";
 import { sourceKey } from "./evidence.mts";
 import { assess, matchesRequest } from "./signals.mts";
 
@@ -101,8 +101,8 @@ export async function searchWeb(search: SearchInput, market: string, provider = 
     const payload=await request("Exa","https://api.exa.ai/search",{"x-api-key":process.env.EXA_API_KEY!.trim()},{
       query: search.query, type: "auto",
       ...(since ? {startPublishedDate:since} : {}),
-      ...(limit<10 ? {numResults:limit} : {}),
-      objective: objectives[search.purpose ?? "discovery"] + " Target market: " + market +
+      ...(limit<providerPageSize ? {numResults:limit} : {}),
+      objective: (search.discovery?.sector==="private"?"Find first-party requests for external vendors from commercial buyers. Exclude public procurement, vendors and directories.":objectives[search.purpose ?? "discovery"]) + " Target market: " + market +
         (search.purpose==="company" && search.signal
           ? " Check this unverified public quotation: " + JSON.stringify(search.signal.slice(0,500)) : ""),
       contents: { highlights: true, ...(search.purpose==="company" ? {maxAgeHours:0} : {}) },
@@ -231,11 +231,11 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
       const pages=await searchWeb(q,market,p,!!permitted && !!q.discovery);
       const discovery=q.discovery;
       if(!discovery)return pages;
+      for(const page of pages)Object.assign(page,{provider:p});
       // Directory-only responses are a miss so the secondary provider gets a chance.
       return pages.filter(page=>{
-        if(discovery.sector && !matchesSector(page,discovery.sector))return false;
         const check=assess(page,discovery.service,market);
-        return !check.reject && check.rank>=2 && matchesRequest(discovery.topic,page);
+        return (discovery.sector?!check.unsafe && matchesSector(page,discovery.sector) && check.rank>=1:!check.reject && check.rank>=2) && matchesRequest(discovery.topic,page);
       });
     }),
     model:(instructions:string,data:object)=>invoke("ai",[instructions,data],p=>generateJson(instructions,data,p)),

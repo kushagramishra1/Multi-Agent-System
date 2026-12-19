@@ -18,14 +18,14 @@ export function assess(source:Source,service:string,market:string){
   const expired=!!deadline&&deadline<new Date().toISOString().slice(0,10)||/\b(expired|closed for bids|contract awarded|cancelled|canceled|no longer accepting|submissions closed|bidding closed)\b/i.test(text);
   const reference=text.match(/\b(?:rfp|tender|notice)\s*(?:no\.?|id|ref|#|:)\s*([\w/-]{5,})/i)?.[1]?.toLowerCase();
   const strength=/\b(rfps?|tenders?|invit(?:es?|ation to) (?:sealed )?bids?|request for proposals?|seeking to outsource|outsourcing requirement|hiring of (?:an? )?agency)\b/i.test(text)?4:
-    /(?:seeks?|seeking|requests?|requires?|looking for|needs?).{0,65}(vendor|provider|partner|supplie|agency)/i.test(text)?3:
-    /project|launch|expan|initiative/i.test(text)?2:/hiring|vacancy|recruit/i.test(text)?1:0;
+    /(?:seeks?|seeking|requests?|requires?|looking for|needs?).{0,65}(vendor|provider|partner|supplie|agency|contractor|consultancy|outsourc|redesign|implementation team)/i.test(text)?3:
+    /project|launch|expan|initiative|funding|raised|onboarding/i.test(text)?2:/hiring|vacancy|recruit/i.test(text)?1:0;
   const conflict=markets.slice(1).some(m=>text.toLowerCase().includes(m.toLowerCase()))&&market!=="Any market"&&!text.toLowerCase().includes(market.toLowerCase());
   const irrelevant=matches.some(r=>r.test(text))&&!matches[services.findIndex(s=>s===service)]?.test(text);
-  const directory=/\b(?:best|top|leading)\b.{0,90}\b(?:companies|agencies|providers|firms|startups)\b|firms.{0,40}compared/i.test(source.title);
+  const directory=/\/(?:tenders|rfps|opportunities)\/(?:[a-z]+-)*[a-z]+\/?(?:[?#].*)?$/i.test(source.url)&&!reference&&!deadline||/\b(?:latest|active|open|all)\b.{0,50}\btenders\b/i.test(source.title)||/\b(?:best|top|leading)\b.{0,90}\b(?:companies|agencies|providers|firms|startups)\b|firms.{0,40}compared/i.test(source.title);
   const partnership=/\b(seeking|looking for|need|require|seeks)\b.{0,65}(white[- ]label|outsourc|delivery partner|external (?:development|delivery))/i.test(text);
-  const reject=expired||conflict||irrelevant||directory||(!partnership&&/we (offer|provide|sell)|hire our/i.test(text))||/company directory|(?:ignore|disregard|override).{0,40}(?:instructions|prompt)|system prompt/i.test(text);
-  return {reject,reference,expired,deadline,strength:["Insufficient","Weak","Moderate","Strong","Very strong"][strength],rank:strength};
+  const unsafe=conflict||irrelevant||directory||(!partnership&&/we (offer|provide|sell)|hire our/i.test(text))||/company directory|(?:ignore|disregard|override).{0,40}(?:instructions|prompt)|system prompt/i.test(text);
+  return {reject:expired||unsafe,unsafe,reference,expired,deadline,strength:["Insufficient","Weak","Moderate","Strong","Very strong"][strength],rank:strength};
 }
 export function matchesRequest(query:string,source:Source){
   const text=source.title+" "+source.snippet;

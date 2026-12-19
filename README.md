@@ -1,19 +1,19 @@
-# Kryntel Growth Desk 2.0
+# Kryntel.ai 3.0
 
 Kryntel.ai searches public sources, researches prospective buyers, scores opportunities and prepares outreach for founder approval.
 
 ## Automated acquisition and CRM
 
-1. Open **Lead discovery**. Enter a request, optionally preview and edit AI filters, choose a market and service, and optionally narrow the search by industry and company type. Select **Search & qualify**. Owners can schedule a daily run.
-2. The agents check buyer names and demand signals against the same public result. They skip unsupported names and duplicate buyers, then research and score up to three new buyers per interactive run. Review the source links and outcomes in the results. A search market does not establish a company address.
-3. Review the summary and hypotheses in **Company research** and the evidence in **Lead qualification & opportunity**. V2 weights seven evidence-backed ratings from 0 to 4. The form compares the weighted percentage with the V1 equal-weight score.
+1. As a workspace owner, open **Settings** and complete **Seller business profile**. Use the exact service names shown, separated by commas. Open **Discover**. Enter a request, optionally preview and edit AI filters, choose a market and service, and optionally narrow the search by industry and company type. Choose a sector and target, then select **Review plan**. Check the editable steps and choose **Run Discovery once** or **Schedule daily**. See [worker setup](OPERATIONS.md) for the minute scheduler. Owners can schedule a daily run.
+2. The agents check buyer names and demand signals against the same public result. They skip unsupported names and duplicate buyers, then research and score up to three new buyers per batch. Review the source links and outcomes in the results. A search market does not establish a company address.
+3. Inspect the expandable V3 assessment for eligibility, evidence coverage and score. Open **Review Inbox** for eligible private previews. Review the summary and hypotheses in **Company research** and the evidence in **Lead qualification & opportunity**. V2 weights seven evidence-backed ratings from 0 to 4. The form compares the weighted percentage with the V1 equal-weight score.
 4. Owners verify the buyer, active demand and dates, then save an evidenced qualification with a reason. Drafting requires 60+ overall and at least 2 each for fit, requirement, buying signals and delivery. Each new draft supersedes previous versions. Only the designated founder approves the exact revision and verified channel. Sending remains manual.
 5. Use **Activity & history** on a company for follow-ups, meetings, proposals and outcomes. See [Operations](OPERATIONS.md) for scheduling, limits, approval and reporting.
 
 ## Project guides
 
-- [Architecture](docs/ARCHITECTURE.md) and [buyer verification](docs/BUYER_VERIFICATION.md)
-- [Setup](docs/MANUAL_SETUP.md), [database migrations](docs/DATABASE_MIGRATION_GUIDE.md) and [founder assignment](docs/MANUAL_ACTIONS.md)
+- [Architecture](docs/ARCHITECTURE.md), [buyer verification](docs/BUYER_VERIFICATION.md), [contact discovery](docs/CONTACT_DISCOVERY.md) and [source analytics](docs/LEAD_SOURCE_ANALYTICS.md)
+- [Setup](docs/MANUAL_SETUP.md), [database migrations](docs/DATABASE_MIGRATION_GUIDE.md), [founder assignment](docs/MANUAL_ACTIONS.md) and [optional mailbox setup](docs/MAILBOX_INTEGRATION.md)
 - [Security](docs/SECURITY_REPORT.md), [testing](docs/SANITY_TEST_REPORT.md), [evaluation](docs/ACCURACY_REPORT.md) and [costs](docs/OPERATING_COST_BREAKDOWN.md)
 - [Release readiness](docs/FINAL_RELEASE_READINESS.md), [acceptance matrix](docs/REQUIREMENT_TRACEABILITY_MATRIX.md) and [deployment and recovery](docs/PRODUCTION_DEPLOYMENT_GUIDE.md)
 
@@ -42,7 +42,7 @@ Tavily and Gemini are primary. Exa and Groq are optional fallbacks for availabil
 | GROQ_API_KEY | Optional generation | Server only |
 | `NEXT_PUBLIC_APP_URL` | Auth redirects / deployment | Optional override for signup redirects. Defaults to the current browser origin |
 
-See [.env.example](.env.example) for provider selection, model overrides and limits. The server uses `LOGIN_LOOKUP_KEY` for username lookup and `CRON_SECRET` for worker authorization. Use a separate Supabase project and `PREVIEW_SUPABASE_REF` for authenticated Preview tests.
+See [.env.example](.env.example) for provider selection, model overrides, limits and optional OAuth settings. The server uses `LOGIN_LOOKUP_KEY` for username lookup and `CRON_SECRET` for worker authorization and evidence rechecks. Use a separate Supabase project and `PREVIEW_SUPABASE_REF` for authenticated Preview tests.
 
 ### Supabase setup
 
