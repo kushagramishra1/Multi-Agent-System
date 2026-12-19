@@ -49,7 +49,7 @@ const labels: Record<string, string> = {
   query: "Search brief",
   count: "Requested leads",
   threshold: "Minimum score",
-  business: "Local businesses (%)",
+  business: "Business profiles (%)",
   intent: "Buying intent (%)",
   government: "Procurement (%)",
   budgetMin: "Minimum budget",
@@ -284,7 +284,7 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
               </div>
               <p>
                 Allocation must total 100%. Budget 0 means unknown. Free-only mode. Up to {plan.count}{" "}
-                companies. Provider cost and remaining credits unavailable.
+                companies. Business profiles use a configured map region or semantic search. Check provider usage in Settings.
               </p>
               {flags.PRIVATE_DISCOVERY && (
                 <label className="field">
@@ -543,7 +543,9 @@ export function Acquisition({ workspace, view, flags, leads, drafts, events, ref
                           .join(" / ")}
                       </p>
                       <p>
-                        {r.summary} {r.site?.status} {r.site?.booking}
+                        {r.summary} {r.site?.status} {r.site?.booking} {r.depth}
+                        {r.corroboration?.support && " · "+r.corroboration.support}
+                        {r.corroboration?.contradiction && " · Conflicting evidence requires review"}
                       </p>
                       <a className="crm-link" href={r.source} target="_blank" rel="noreferrer">
                         Review source

@@ -1,4 +1,5 @@
 "use client";
+import {ProviderSettings} from "./provider-settings";
 import {SellerForm,Assessment} from "./growth";
 import { useState, useEffect, type ReactNode } from "react";
 import {
@@ -720,6 +721,7 @@ export function Crm({
                   <X size={18} />
                 </button>
               </header>
+              {workspace&&v3&&<ProviderSettings workspace={workspace} key={"providers-"+workspace}/>}
               {workspace&&<SellerForm v3={v3} key={workspace} workspace={workspace}/>}<h2>Accent color</h2>
               <div>
                 {accents.map((accent) => (

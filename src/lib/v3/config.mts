@@ -29,7 +29,7 @@ export function flags(env: Record<string, string | undefined> = process.env) {
       env.V3_DRY_RUN === "false" &&
       env.V3_LIVE_SENDING === "true" &&
       env.VERCEL_ENV === "production",
-    freeOnly: env.V3_FREE_ONLY !== "false",
+    freeOnly: true,
   };
 }
 export type Flags = ReturnType<typeof flags>;
@@ -68,7 +68,15 @@ export function catalog(env: Record<string, string | undefined> = process.env) {
     ["Overpass", ["discovery"], config.PRIVATE_DISCOVERY && !!env.OVERPASS_API_URL, null],
     ["Tavily", ["search", "research"], !!env.TAVILY_API_KEY, null],
     ["Gemini", ["ai"], !!env.GEMINI_API_KEY, null],
-    ["Ollama", ["ai"], !!(env.OLLAMA_BASE_URL && env.OLLAMA_MODEL), 0],
+    ["Groq", ["ai"], !!env.GROQ_API_KEY, null],
+    [
+      "Ollama",
+      ["ai"],
+      env.OLLAMA_BASE_URL ? !!env.OLLAMA_MODEL : !!env.OLLAMA_API_KEY,
+      env.OLLAMA_BASE_URL ? 0 : null,
+    ],
+    ["Exa", ["search", "research"], !!env.EXA_API_KEY, null],
+    ["Supabase", ["scheduling"], !!(env.NEXT_PUBLIC_SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY), 0],
     ["Website", ["research", "contact"], config.WEBSITE_RESEARCH, 0],
     ["DNS", ["verification"], config.EMAIL_VERIFICATION, 0],
     ["Reoon", ["verification"], config.EMAIL_VERIFICATION && !!env.REOON_API_KEY, null],
@@ -82,7 +90,10 @@ export function catalog(env: Record<string, string | undefined> = process.env) {
     cost,
     available:
       configured &&
-      (cost === 0 || !config.freeOnly || env["V3_" + name.toUpperCase() + "_FREE_CONFIRMED"] === "true"),
+      (cost === 0 ||
+        (env.FREE_TIER_ONLY !== "false" &&
+          (env["V3_" + name.toUpperCase() + "_FREE_CONFIRMED"] === "true" ||
+            (name === "Exa" && env.EXA_FREE_ONLY_CONFIRMED === "true")))),
   }));
 }
 export type Reserve = (name: string) => Promise<void>;

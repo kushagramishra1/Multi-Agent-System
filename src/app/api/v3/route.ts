@@ -1,3 +1,4 @@
+import { management } from "@/lib/v3/management";
 import { processNext } from "@/lib/v3/process";
 import { verify } from "@/lib/v3/verification.mts";
 import { validateDeal } from "@/lib/v3/deals.mts";
@@ -35,6 +36,12 @@ export async function POST(request: Request) {
   if (member.data?.role !== "owner" || (await db.rpc("is_founder", { w })).data !== true)
     return fail("Founder required", 403);
   try {
+    if (action === "providers") {
+      const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? service() : db;
+      return Response.json(
+        await management(admin, w, auth.userId, typeof body.test === "string" ? body.test : undefined),
+      );
+    }
     if (action === "settings")
       return Response.json({
         providers: catalog({ ...process.env, V3_FREE_ONLY: "true" }),
@@ -72,17 +79,16 @@ export async function POST(request: Request) {
       const box = region(plan);
       const hasImport = Array.isArray(body.elements) && body.elements.length > 0;
       if (hasImport && !box) return fail("Select an operator-configured location for imports");
-      const counts = allocate(
-        plan,
+      const counts = allocate(plan, true);
+      const mapped =
         !!box &&
-          (hasImport ||
-            catalog({ ...process.env, V3_FREE_ONLY: "true" }).some(
-              (p) => p.name === "Overpass" && p.available,
-            )),
-      );
+        (hasImport ||
+          catalog({ ...process.env, V3_FREE_ONLY: "true" }).some(
+            (p) => p.name === "Overpass" && p.available,
+          ));
       const imports = hasImport && counts[0] ? osmRows(body.elements, plan, box!, counts[0]) : undefined;
       if (hasImport && !imports?.length) return fail("No matching businesses in this area and category");
-      const initial = ["map", "intent", "government"].flatMap((kind, i) =>
+      const initial = [mapped ? "map" : "business", "intent", "government"].flatMap((kind, i) =>
         counts[i]
           ? [
               {
@@ -306,7 +312,7 @@ export async function POST(request: Request) {
         row.result.contacts?.find((c: { email: string }) => c.email === email?.toLowerCase()) ??
         row.result.contacts?.[0];
       if (!address || contact?.kind === "Contact rejected") return fail("No public email");
-      const verification = await tools.check(address);
+      const verification = await runtime(admin, w, run).check(address);
       ensure(
         await jobs()
           .update({ result: { ...row.result, verification }, updated_at: now })

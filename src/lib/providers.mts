@@ -80,8 +80,8 @@ const objectives = {
   contact: "Rank official business contact and procurement pages first. Extract public professional contact details. Exclude personal directories.",
 };
 
-export async function searchWeb(search: SearchInput, market: string, provider = providers().search,recent=false) {
-  if (!provider || !choices("search").includes(provider)) throw new ProviderError(503,"Search unavailable.");
+export async function searchWeb(search: SearchInput, market: string, provider = providers().search,recent=false, v3=false) {
+  if (!provider || !(v3 ? (["Exa","Tavily"].includes(provider) && !!process.env[provider.toUpperCase()+"_API_KEY"]) : choices("search").includes(provider))) throw new ProviderError(503,"Search unavailable.");
   let rows: unknown;
 
   const requested=search.discovery?Number(search.discovery.topic.match(/\blast (\d{1,3}) days?\b/i)?.[1]):0;

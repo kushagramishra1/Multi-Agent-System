@@ -85,3 +85,6 @@ Relative to 0354873.
 ## Supabase automation pilot
 
 Added an opt-in central worker, per-run configuration, Vault-backed HTTP scheduling scripts, scoped retries and hourly metrics. The SQL migration creates no schedules. Background follow-ups require separate authorization.
+## Multi-provider integration
+
+V3 now routes AI and search requests by task, validates model responses, tracks campaign reservations and measured usage, and shares mailbox checks across workers. Settings contains founder-only provider diagnostics. [Provider report and setup](PROVIDER_CONFIGURATION.md) lists the live probe outcomes and staging prerequisites. No production flags or credentials were changed.

@@ -1,6 +1,6 @@
 import { flags } from "@/lib/v3/config.mts";
 import { deliver } from "@/lib/v3/delivery";
-import { service, ensure } from "@/lib/v3/runtime";
+import { service, ensure, runtime } from "@/lib/v3/runtime";
 import { classifyReply } from "@/lib/v3/mail.mts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Envelope } from "./mail.mts";
@@ -240,13 +240,11 @@ export async function mailboxAction(
           const admin = service();
           if (reply.suppress)
             ensure(
-              await admin
-                .from("v3_suppression")
-                .upsert({
-                  workspace_id: workspace,
-                  recipient: email.toLowerCase(),
-                  reason: reply.category,
-                }),
+              await admin.from("v3_suppression").upsert({
+                workspace_id: workspace,
+                recipient: email.toLowerCase(),
+                reason: reply.category,
+              }),
             );
           ensure(
             await admin
@@ -254,18 +252,40 @@ export async function mailboxAction(
               .update({ state: "stopped", updated_at: new Date().toISOString() })
               .match({ workspace_id: workspace, lead_id: lead, state: "approved" }),
           );
-          ensure(
-            await admin
+          if (reply.category === "UNKNOWN" && process.env.V3_AI_REPLY_CLASSIFICATION === "true") {
+            const old = await admin
               .from("v3_replies")
-              .upsert(
-                {
-                  ...ids,
-                  message_id: event.message_id,
-                  thread_id: event.thread_id,
-                  classification: reply,
-                },
-                { ignoreDuplicates: true },
-              ),
+              .select("message_id")
+              .match({ ...ids, message_id: event.message_id })
+              .maybeSingle();
+            if (!old.data && !old.error) {
+              const excerpt = String(message.snippet ?? "")
+                .slice(0, 350)
+                .replace(/\S+@\S+|https?:\/\/\S+|\d+/gi, "[removed]");
+              const suggestion = await runtime(admin, workspace)
+                .gateway.ai(
+                  "reply",
+                  "Return JSON {category:string}. Choose INTERESTED, NOT_INTERESTED, MEETING_REQUEST, OBJECTION, REQUEST_FOR_INFORMATION or UNKNOWN.",
+                  { excerpt },
+                )
+                .catch(() => null);
+              if (suggestion)
+                Object.assign(reply, {
+                  category: suggestion.category,
+                  confidence: "AI suggestion. Review required.",
+                });
+            }
+          }
+          ensure(
+            await admin.from("v3_replies").upsert(
+              {
+                ...ids,
+                message_id: event.message_id,
+                thread_id: event.thread_id,
+                classification: reply,
+              },
+              { ignoreDuplicates: true },
+            ),
           );
         }
       }

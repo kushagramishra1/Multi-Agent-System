@@ -1,4 +1,4 @@
-import { sourceKey } from "../evidence.mts";
+import { sourceKey, sourceMentionsCompany } from "../evidence.mts";
 import { assess, normalize } from "../signals.mts";
 import { businessEmail } from "../contacts.mts";
 import type { Discovery, Source } from "../agents.mts";
@@ -51,7 +51,12 @@ export function mapQuery(plan: Plan, box: unknown, count: number) {
       ";",
   };
 }
-export type Buyer = Discovery & { website?: string; address?: string; position?: number[] };
+export type Buyer = Discovery & {
+  evidence?: Source[];
+  website?: string;
+  address?: string;
+  position?: number[];
+};
 export function osmRows(elements: unknown, plan: Plan, box: number[], count: number): Buyer[] {
   const { key, value } = mapQuery(plan, box, count);
   if (!Array.isArray(elements) || elements.length > 500) throw Error("Use up to 500 OSM elements");
@@ -115,14 +120,55 @@ export function identifiers(b: Buyer) {
     const location = normalize(b.address || "") || b.position?.join(",");
     if (location) keys.push("branch:" + normalize(b.company) + "|" + location);
   }
+  if (!reference && b.kind !== "map") {
+    const location = normalize(b.address || "");
+    keys.push("org:" + normalize(b.company) + "|" + location);
+    const domain = b.website || b.source.url;
+    if (sourceKey(domain) && (b.website || sourceMentionsCompany(b.company, "", "", domain)))
+      keys.push("domain:" + new URL(domain).hostname.replace(/^www\./, "") + "|" + location);
+  }
   return keys;
 }
 export function uniqueBuyers(rows: Buyer[], existing: Buyer[] = []) {
-  const seen = new Set(existing.flatMap(identifiers));
-  return rows.filter((b) => {
-    const keys = identifiers(b);
-    if (!sourceKey(b.source.url) || keys.some((k) => seen.has(k))) return false;
-    keys.forEach((k) => seen.add(k));
+  const byKey = new Map<string, Buyer>();
+  const prior = new Set(existing.flatMap(identifiers));
+  const out: Buyer[] = [];
+  for (const row of rows) {
+    const keys = identifiers(row);
+    if (!sourceKey(row.source.url) || keys.some((k) => prior.has(k))) continue;
+    const found = keys.map((k) => byKey.get(k)).find(Boolean);
+    const target = found ?? { ...row };
+    if (found)
+      target.evidence = independent([
+        target.source,
+        ...(target.evidence ?? []),
+        row.source,
+        ...(row.evidence ?? []),
+      ]).slice(1, 9);
+    else out.push(target);
+    keys.forEach((k) => byKey.set(k, target));
+  }
+  return out;
+}
+export function independent(pages: Source[]) {
+  const urls = new Set<string>(),
+    copies: Set<string>[] = [];
+  return pages.filter((p) => {
+    const key = sourceKey(p.url);
+    if (!key || urls.has(key)) return false;
+    urls.add(key);
+    const words = normalize(p.snippet || p.title).split(" ");
+    const chunks = new Set(
+      words.slice(0, Math.max(1, words.length - 4)).map((_, i) => words.slice(i, i + 5).join(" ")),
+    );
+    if (
+      copies.some(
+        (other) =>
+          [...chunks].filter((x) => other.has(x)).length >= 0.8 * Math.min(chunks.size, other.size),
+      )
+    )
+      return false;
+    copies.push(chunks);
     return true;
   });
 }

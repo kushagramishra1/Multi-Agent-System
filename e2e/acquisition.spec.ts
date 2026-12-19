@@ -52,6 +52,25 @@ if (process.env.ENABLE_V3 === "true") {
           expect(body.plan.count).toBe(12);
           saved = true;
         }
+        if (body.action === "providers")
+          return r.fulfill({
+            json: {
+              message: "",
+              providers: [
+                {
+                  name: "Groq",
+                  available: true,
+                  configured: true,
+                  model: "fixture-ai",
+                  connection: "Last check passed",
+                  today: 1,
+                  month: 3,
+                  daily: 5,
+                  monthly: 50,
+                },
+              ],
+            },
+          });
         const reply =
           body.action === "plan"
             ? { plan, method: "Local rules" }
@@ -81,6 +100,13 @@ if (process.env.ENABLE_V3 === "true") {
       expect(saved).toBe(false);
       await page.locator(".acquisition").getByRole("button", { name: "Start discovery" }).click();
       await expect(page.getByText("0 of 12 requested leads qualified")).toBeVisible();
+      if (width === 1440) {
+        await page.getByRole("button", { name: "Settings", exact: true }).click();
+        await page.getByText("Provider management", { exact: true }).click();
+        await page.locator(".provider-panel").getByText("Groq", { exact: true }).click();
+        await expect(page.getByText("fixture-ai")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Test connection" })).toBeEnabled();
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     });
 }

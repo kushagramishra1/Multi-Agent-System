@@ -22,6 +22,7 @@ test("Supabase migrations, workspace isolation and versioned review",async()=>{
  await db.exec(file("tests/v2.sql"));
  await db.exec(file("tests/acquisition.sql"));
  await db.exec(file("tests/background.sql"));
+ await db.exec(file("tests/providers.sql"));
  await assert.rejects(db.exec(file("automation/02_activate_after_approval.sql")), /Scheduling approval required/);
  await db.exec("rollback");
  await assert.rejects(db.exec(file("automation/06_followups_after_separate_approval.sql")), /Live follow-up approval required/);

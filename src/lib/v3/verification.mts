@@ -1,3 +1,4 @@
+import { ProviderError } from "../providers.mts";
 import { checkDomain } from "../domain-check.mts";
 import { businessEmail } from "../contacts.mts";
 import { sourceKey } from "../evidence.mts";
@@ -11,7 +12,7 @@ export async function reoon(email: string) {
     redirect: "error",
     signal: AbortSignal.timeout(16000),
   });
-  if (!response.ok) throw Error("Verification unavailable");
+  if (!response.ok) throw new ProviderError(response.status,"Verification unavailable");
   return response.json() as Promise<Record<string, unknown>>;
 }
 export async function verify(address: Address, check?: Check, dns = checkDomain, now = Date.now()) {

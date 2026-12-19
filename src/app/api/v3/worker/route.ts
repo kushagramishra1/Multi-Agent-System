@@ -36,7 +36,8 @@ async function execute(admin: ReturnType<typeof service>, t: Work, url: string):
       ensure(await admin.from("seller_profiles").select("profile").eq("workspace_id", w).maybeSingle())
         ?.profile ?? {};
     const result = await processNext(admin, admin, w, r, plan, seller, current);
-    return result.ok ? "done" : "failed";
+    if (!result.ok) return "failed";
+    return (await result.json()).paused ? "blocked" : "done";
   }
   const job = ensure(
     await admin
@@ -64,7 +65,7 @@ async function execute(admin: ReturnType<typeof service>, t: Work, url: string):
       (c: { email: string; inferred: boolean }) => !c.inferred && c.email === email,
     );
     if (!address || !email || contact?.kind !== "Contact verified") return "blocked";
-    const verification = await runtime(admin, w).check(address);
+    const verification = await runtime(admin, w, r).check(address);
     if (!(await current())) return "blocked";
     ensure(
       await admin

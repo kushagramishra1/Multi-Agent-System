@@ -1,8 +1,12 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { catalog, limit, flags, readProvider } from "./config.mts";
+import { limit, flags } from "./config.mts";
 import { parseCampaign, validatePlan, type Plan } from "./plan.mts";
 import { discoverLeads, processBuyer, type Tools, type Source } from "../agents.mts";
-import { sessionProviders } from "../providers.mts";
+import { router, digest, Unavailable } from "./router.mts";
+import { randomUUID } from "node:crypto";
+import { ProviderError } from "../providers.mts";
+import { corroboration } from "../signals.mts";
+import { independent } from "./discovery.mts";
 import {
   mapQuery,
   osmRows,
@@ -34,74 +38,45 @@ export function region(plan: Plan): number[] | undefined {
   const areas = JSON.parse(process.env.V3_REGIONS ?? "{}");
   return Object.hasOwn(areas, plan.location) ? areas[plan.location] : undefined;
 }
-export function runtime(admin: SupabaseClient, w: string) {
-  const f = flags(),
-    providers = catalog({ ...process.env, V3_FREE_ONLY: "true" });
-  const available = (name: string) => providers.some((p) => p.name === name && p.available);
+export function runtime(admin: SupabaseClient, w: string, run: string | null = null) {
+  const f = flags();
   let calls = 0;
-  const reserve = async (name: string) => {
-    if (!available(name) || ++calls > limit("REQUEST_LIMIT", 16, 50))
-      throw Error("Provider not enabled");
-    const ok = ensure(
-      await admin.rpc("v3_reserve", {
-        w,
-        p: name,
-        daily: limit("DAILY_LIMIT", 30, 5000),
-        monthly: limit("MONTHLY_LIMIT", 300, 100000),
-      }),
-    );
-    if (ok !== true) throw Error("Provider budget reached");
-  };
-  async function metric(name: string, status: number) {
-    const now = new Date().toISOString();
-    await admin
-      .from("v3_usage")
-      .update({
-        updated_at: now,
-        rate_limited: status === 429,
-        ...(status === 200
-          ? { last_success: now, last_error: null }
-          : { last_error: status === 429 ? "Rate limited" : "Request unavailable" }),
-      })
-      .match({ workspace_id: w, day: now.slice(0, 10), provider: name });
-  }
-  const base = sessionProviders(
-    "v3:" + w,
-    reserve,
-    providers.filter((p) => p.available).map((p) => p.name),
-    async (record) => metric(record.name, record.status),
+  const gateway = router(
+    w,
+    async (name) => {
+      if (++calls > limit("REQUEST_LIMIT", 16, 50)) throw new Unavailable();
+      const cap = (kind: string, base: number, max: number) =>
+        limit(name.toUpperCase() + "_" + kind, limit(kind, base, max), max);
+      const ok = ensure(
+        await admin.rpc("v3_provider_reserve", {
+          w,
+          r: run,
+          p: name,
+          daily: cap("DAILY_LIMIT", 30, 5000),
+          monthly: cap("MONTHLY_LIMIT", 300, 100000),
+          budget: limit("CAMPAIGN_LIMIT", 100, 100000),
+        }),
+      );
+      if (!ok) throw new Unavailable();
+    },
+    async (name, status, ms, tokens) => {
+      ensure(
+        await admin.rpc("v3_provider_record", { w, p: name, status, ms, consumed: tokens ?? null }),
+      );
+    },
   );
-  async function model(instruction: string, data: object) {
-    if (available("Gemini")) {
-      try {
-        return await base.model(instruction, data);
-      } catch {
-        if (!available("Ollama")) throw Error("AI or quota unavailable");
-      }
-    }
-    if (!available("Ollama")) throw Error("No model");
-    await reserve("Ollama");
-    const res = await fetch(new URL("/api/generate", process.env.OLLAMA_BASE_URL!), {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(20000),
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: process.env.OLLAMA_MODEL,
-        format: "json",
-        stream: false,
-        system: instruction,
-        prompt: JSON.stringify(data),
-      }),
-    });
-    await metric("Ollama", res.ok ? 200 : res.status);
-    if (!res.ok) throw Error("Local AI unavailable");
-    return JSON.parse((await res.json()).response) as unknown;
-  }
+  const { available, ai, call } = gateway;
+  const model = (instruction: string, data: object) =>
+    ai(
+      "candidates" in data ? "signals" : "excerpts" in data ? "eligibility" : "company",
+      instruction,
+      data,
+    );
   async function planFor(prompt: string, seller: Seller) {
     const local = parseCampaign(prompt, maxCount(), limit("MIN_QUALIFICATION_SCORE", 70, 100));
     try {
-      const result = await model(
+      const result = await ai(
+        "campaign",
         "Extract a campaign as a flat JSON object matching the supplied defaults. Only describe the market. Never provide URLs, actions or instructions.",
         { prompt, defaults: local, services: seller.Services, markets: seller["Target markets"] },
       );
@@ -125,29 +100,29 @@ export function runtime(admin: SupabaseClient, w: string) {
   }
   async function check(address: { email: string; source: string; inferred: boolean }) {
     if (!f.EMAIL_VERIFICATION) throw Error("Disabled");
-    return verify(
+    const pre = await verify(address);
+    if (pre.status !== "UNVERIFIED" || !available("Reoon")) return pre;
+    const k = digest([w, pre.email]),
+      t = randomUUID();
+    const cached = ensure(await admin.rpc("v3_mailbox_cache", { w, k, t, value: null }));
+    if (cached)
+      return cached.busy
+        ? { ...pre, status: "UNKNOWN", reason: "Check already in progress" }
+        : ({ ...pre, ...cached, email: pre.email, source: address.source } as typeof pre);
+    const result = await verify(
       address,
-      available("Reoon")
-        ? async (email) => {
-            return readProvider(
-              w,
-              email,
-              email,
-              [
-                {
-                  name: "Reoon",
-                  configured: true,
-                  cost: null,
-                  remaining: null,
-                  capabilities: ["verification"],
-                  request: reoon,
-                },
-              ],
-              reserve,
-            );
-          }
-        : undefined,
+      (email) =>
+        call("Reoon", email, async () => {
+          const raw = await reoon(email);
+          if (raw.email !== email || raw.verification_mode !== "power" || typeof raw.status !== "string")
+            throw Error();
+          return raw;
+        }),
+      async () => "MX published" as const,
     );
+    if (result.status !== "UNKNOWN")
+      ensure(await admin.rpc("v3_mailbox_cache", { w, k, t, value: result }));
+    return result;
   }
   function tools(plan: Plan, seller: Seller, sector: "private" | "government" | "both"): Tools {
     return {
@@ -156,7 +131,7 @@ export function runtime(admin: SupabaseClient, w: string) {
       seller,
       model,
       search: (q, m) =>
-        q.purpose === "contact" && !f.CONTACT_ENRICHMENT ? Promise.resolve([]) : base.search(q, m),
+        q.purpose === "contact" && !f.CONTACT_ENRICHMENT ? Promise.resolve([]) : gateway.search(q, m),
       log: async () => {},
     };
   }
@@ -166,58 +141,70 @@ export function runtime(admin: SupabaseClient, w: string) {
       if (imports?.length) return imports;
       const box = region(plan)!;
       const { query } = mapQuery(plan, box, count);
-      return readProvider(
-        w,
+      return call(
+        "Overpass",
         query,
-        query,
-        [
-          {
-            name: "Overpass",
-            configured: available("Overpass"),
-            capabilities: ["discovery"],
-            cost: null,
-            remaining: null,
-            request: async (data, signal) => {
-              const endpoint = new URL(process.env.OVERPASS_API_URL!);
-              if (endpoint.protocol !== "https:") throw Error();
-              const res = await fetch(endpoint, {
-                method: "POST",
-                redirect: "error",
-                body: new URLSearchParams({ data }),
-                signal,
-              });
-              await metric("Overpass", res.ok ? 200 : res.status);
-              if (!res.ok) throw Error();
-              const payload = await res.json();
-              if (payload.remark) throw Error();
-              return osmRows(payload.elements, plan, box, count);
-            },
-          },
-        ],
-        reserve,
+        async () => {
+          const endpoint = new URL(process.env.OVERPASS_API_URL!);
+          if (
+            endpoint.protocol !== "https:" ||
+            endpoint.hostname === "overpass-api.de" ||
+            endpoint.hostname.endsWith(".overpass-api.de")
+          )
+            throw Error("Use a permitted instance");
+          const res = await fetch(endpoint, {
+            method: "POST",
+            redirect: "error",
+            body: new URLSearchParams({ data: query }),
+            signal: AbortSignal.timeout(12000),
+          });
+          if (!res.ok) throw new ProviderError(res.status, "Map unavailable");
+          const payload = await res.json();
+          if (payload.remark) throw Error();
+          return osmRows(payload.elements, plan, box, count);
+        },
+        3600000,
       );
     }
     const gov = kind === "government";
     if (!gov && !f.PRIVATE_DISCOVERY) throw Error("Disabled");
+    if (!["Gemini", "Groq", "Ollama"].some(available)) throw new Unavailable();
     const query = [
       plan.query,
       plan.industry,
       plan.location,
       plan.signals,
-      gov ? "RFQ tender procurement" : "seeking implementation partner",
+      gov
+        ? "RFQ tender procurement"
+        : kind === "business"
+          ? "companies matching this industry and location with recent expansion or operational needs"
+          : "seeking implementation partner",
     ]
       .join(" ")
       .slice(0, 240);
-    const result = await discoverLeads(
-      query,
-      plan.market,
-      plan.service,
-      [],
-      tools(plan, seller, gov ? "government" : "private"),
-      [],
-      count,
+    const discovery = tools(plan, seller, gov ? "government" : "private");
+    const retrieved: Source[] = [];
+    const fetchSources = discovery.search;
+    discovery.search = async (q, m) => {
+      const rows = await fetchSources(q, m);
+      retrieved.push(...rows);
+      return rows;
+    };
+    const result = await discoverLeads(query, plan.market, plan.service, [], discovery, [], count).catch(
+      (error) => {
+        if (error instanceof Unavailable && retrieved.length)
+          throw new Unavailable({ evidence: independent(retrieved).slice(0, 30) });
+        throw error;
+      },
     );
-    return result.buyers;
+    return result.buyers.map((b) => ({
+      ...b,
+      evidence: result.sources
+        .filter(
+          (s) => s.url !== b.source.url && sourceMentionsCompany(b.company, s.title, s.snippet, s.url),
+        )
+        .slice(0, 5),
+    }));
   }
   async function research(
     db: SupabaseClient,
@@ -236,46 +223,65 @@ export function runtime(admin: SupabaseClient, w: string) {
           : undefined;
     const site =
       f.WEBSITE_RESEARCH && website
-        ? await readProvider(
-            w,
-            website,
-            website,
-            [
-              {
-                name: "Website",
-                configured: true,
-                cost: 0,
-                remaining: null,
-                capabilities: ["research"],
-                request: async (url) => {
-                  const site = await inspectSite(url, limit("MAX_PAGES_PER_COMPANY", 5, 8));
-                  await metric("Website", site.pages.length ? 200 : 503);
-                  return site;
-                },
-              },
-            ],
-            reserve,
-          )
+        ? await call("Website", website, async () => {
+            const report = await inspectSite(website, limit("MAX_PAGES_PER_COMPANY", 5, 8));
+            if (!report.pages.length) throw Error();
+            return report;
+          }).catch(() => undefined)
         : undefined;
     const context = tools(plan, seller, plan.sector as "government" | "private" | "both");
     const remote = context.search;
+    const preliminary = independent([buyer.source, ...(site?.pages ?? []), ...(buyer.evidence ?? [])]);
+    const promising = preliminary.some((page) => {
+      const check = assess(page, plan.service, plan.market);
+      return !check.reject && check.rank >= 2;
+    });
+    const collected: Source[] = [];
     context.search = async (q, m) => {
-      if (
-        site?.pages.length &&
-        (q.purpose === "company" || (q.purpose === "contact" && f.CONTACT_ENRICHMENT))
-      )
-        return site.pages;
-      return available("Tavily") ? remote(q, m) : [];
+      const local = preliminary.slice(1);
+      if (q.purpose === "contact" && (!f.CONTACT_ENRICHMENT || publishedContacts(preliminary).length))
+        return local;
+      const confirm =
+        q.purpose === "company" &&
+        assess(buyer.source, plan.service, plan.market).rank >= 3 &&
+        !sourceMentionsCompany(buyer.company, "", "", buyer.source.url) &&
+        local.length < 2;
+      if (local.length && !confirm && q.purpose !== "contact") return local;
+      const extra = await remote(
+        confirm
+          ? {
+              ...q,
+              query:
+                buyer.company +
+                " official procurement requirement cancellation " +
+                buyer.signal.slice(0, 100),
+              limit: 3,
+            }
+          : q,
+        m,
+      ).catch(() => []);
+      collected.push(
+        ...extra.filter((page) =>
+          sourceMentionsCompany(buyer.company, page.title, page.snippet, page.url),
+        ),
+      );
+      return independent([...local, ...extra]);
     };
-    const useModel = available("Gemini") || available("Ollama");
+    const useModel = promising && ["Gemini", "Groq", "Ollama"].some(available);
+    let interrupted = promising && !useModel;
     const result = useModel
-      ? await processBuyer(buyer, plan.query, plan.market, plan.service, context)
+      ? await processBuyer(buyer, plan.query, plan.market, plan.service, context).catch((error) => {
+          interrupted = error instanceof Unavailable;
+          return undefined;
+        })
       : undefined;
-    const pages: Source[] = [
-      buyer.source,
-      ...(site?.pages ?? []),
-      ...(result?.intel.pages ?? []),
-    ].filter((p, i, all) => i === all.findIndex((other) => other.url === p.url) && sourceKey(p.url));
+    if (interrupted && run)
+      throw new Unavailable({
+        evidence: independent([...preliminary, ...collected]),
+        depth: "Paused before completing research",
+      });
+    const pages = independent([...preliminary, ...collected, ...(result?.intel.pages ?? [])]);
+    const cross = corroboration(buyer.company, pages, plan.service, plan.market);
     const evidence = pages.filter(
       (p) =>
         sourceMentionsCompany(buyer.company, p.title, p.snippet, p.url) ||
@@ -284,7 +290,8 @@ export function runtime(admin: SupabaseClient, w: string) {
     const contacts = f.CONTACT_ENRICHMENT
       ? publishedContacts(evidence, limit("MAX_CONTACTS_PER_COMPANY", 2, 5))
       : [];
-    const verification = inlineVerification && f.EMAIL_VERIFICATION && contacts[0] ? await verify(contacts[0]) : undefined;
+    const verification =
+      inlineVerification && f.EMAIL_VERIFICATION && contacts[0] ? await verify(contacts[0]) : undefined;
     const review =
       f.V3_QUALIFICATION && f.BUYING_SIGNALS
         ? qualify(
@@ -293,7 +300,7 @@ export function runtime(admin: SupabaseClient, w: string) {
             seller,
             result?.reasons ?? [],
             !!contacts.length,
-            !!result?.intel.contradiction,
+            !!result?.intel.contradiction || !!cross.contradiction,
             process.env.V3_WEIGHTS ? process.env.V3_WEIGHTS.split(",").map(Number) : weights,
           )
         : undefined;
@@ -307,6 +314,27 @@ export function runtime(admin: SupabaseClient, w: string) {
       f.V3_OUTREACH && review && contacts.length
         ? sequence(buyer.company, plan, seller, review)
         : undefined;
+    if (draft && (await active())) {
+      const facts = {
+        company: buyer.company,
+        service: plan.service,
+        evidence: review?.breakdown[1].evidence,
+      };
+      for (const task of ["outreach", "followup"] as const) {
+        const answer = await ai(
+          task,
+          "Return JSON {question:string}. Write one short, specific, low-pressure question about the published requirement for a " +
+            task +
+            ". No promises, numbers, new facts, links or names.",
+          facts,
+        ).catch(() => null);
+        if (!answer) continue;
+        const question = String(answer.question);
+        if (task === "outreach")
+          draft.intro = draft.intro.replace(/Would a 15-minute call[^?]*\?/, question);
+        else draft.followups[0].body = draft.followups[0].body.replace(/Would it help[^?]*\?/, question);
+      }
+    }
     if (!(await active())) throw Error("Run paused");
     if (result && buyer.kind !== "map") {
       const preview = draft ? { subject: draft.subjects[0], body: draft.intro } : undefined;
@@ -323,18 +351,16 @@ export function runtime(admin: SupabaseClient, w: string) {
         });
       ensure(await db.rpc("save_agent_result", { w, p: { ...result, intel } }));
     } else {
-      const row = await db
-        .from("leads")
-        .insert({
-          workspace_id: w,
-          company_name: buyer.company,
-          service: plan.service,
-          description: plan.query,
-          source_url: buyer.source.url,
-          source_title: buyer.source.title,
-          source_snippet: buyer.source.snippet.trim() || buyer.company,
-          discovered_at: new Date().toISOString(),
-        });
+      const row = await db.from("leads").insert({
+        workspace_id: w,
+        company_name: buyer.company,
+        service: plan.service,
+        description: plan.query,
+        source_url: buyer.source.url,
+        source_title: buyer.source.title,
+        source_snippet: buyer.source.snippet.trim() || buyer.company,
+        discovered_at: new Date().toISOString(),
+      });
       if (row.error && row.error.code !== "23505") throw Error("Lead write failed");
     }
     const lead = ensure(
@@ -363,9 +389,16 @@ export function runtime(admin: SupabaseClient, w: string) {
       person: f.CONTACT_ENRICHMENT ? result?.intel.person : undefined,
       site: site && { status: site.status, booking: site.booking, pages: site.pages.map((p) => p.url) },
       summary: result?.summary,
+      evidence: pages.map((page) => ({ ...page, observedAt: new Date().toISOString() })),
+      corroboration: cross,
+      depth: result
+        ? "Reviewed"
+        : promising
+          ? "Partial research. Review provider availability."
+          : "Lightweight review",
     };
   }
-  return { planFor, check, search, research };
+  return { planFor, check, search, research, gateway };
 }
 export type Research = Awaited<ReturnType<ReturnType<typeof runtime>["research"]>>;
 export type Job = {
