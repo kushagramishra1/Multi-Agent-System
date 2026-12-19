@@ -1,5 +1,7 @@
 "use client";
 
+import {prospectReviews} from "@/lib/prospect.mts";
+import {estimate} from "@/lib/conversion.mts";
 import { ContactDetails } from "./contact-details";
 import { displayContact } from "@/lib/contacts.mts";
 import { DiscoveryControls, SourceLimit } from "./growth";
@@ -15,7 +17,7 @@ import { ready } from "@/lib/grounded.mts";
 import { intents,parseFilters } from "@/lib/filters.mts";
 import { qualificationCriteria, qualificationScoreFor,priority,rubrics } from "@/lib/qualification.mts";
 import { sourceKey, sourceMentionsCompany } from "@/lib/evidence.mts";
-import { useRef, FormEvent, useEffect, useState } from "react";
+import { useRef, FormEvent, useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { AuthDialog } from "./auth-dialog";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -34,7 +36,7 @@ type LeadStatus =
   | "won"
   | "lost";
 
-type Intelligence = {eligibilityReview?:string; decisions?:string} & Partial<Awaited<ReturnType<typeof import("@/lib/agents.mts").qualifyOpportunity>>["intel"]>;
+type Intelligence = {growth?:{score:number;sector:string;status:string;checkedAt:string};preview?:{subject:string;body:string};eligibilityReview?:string; decisions?:string} & Partial<Awaited<ReturnType<typeof import("@/lib/agents.mts").qualifyOpportunity>>["intel"]>;
 
 export type Lead = {
   id: string;
@@ -208,8 +210,22 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   const [events,setEvents]=useState<Entry[]>([]);
   const [activity,setActivity]=useState<{id:string;kind:string}|null>(null);
   function refresh(){setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}
+  const reviews = useMemo(() => prospectReviews(leads, drafts, events), [leads, drafts, events]);
+  const suggestions = leads.filter(l => reviews.get(l.id)?.preview);
+  function conversionDetails(lead:Lead) {
+    const review = reviews.get(lead.id);
+    if (!review) return null;
+    return <>
+      <p><strong>Meeting potential</strong> {review.meeting} / <strong>Sale potential</strong> {review.sale}</p>
+      <p>{review.reason}</p>
+      {lead.intelligence?.growth && <details><summary>Historical conversion rates for similar leads</summary>
+      {estimate(lead,leads,events).map(line=><p key={line}>{line}</p>)}
+    </details>}</>;
+  }
+
   function openDraft(lead:Lead){
-    setSelectedLead(lead);setFormat("Email");setDraftSubject("");setDraftBody("");setDraftError("");setDraftSaved(false)
+    const preview = reviews.get(lead.id)?.preview;
+    setSelectedLead(lead);setFormat("Email");setDraftSubject(preview?.subject??"");setDraftBody(preview?.body??"");setDraftError("");setDraftSaved(false)
   }
   const [topic, setQuery] = useState("");
   const [location,setLocation]=useState("");
@@ -306,7 +322,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       if (!membership.data) throw new Error("No workspace is linked to this account. Contact your administrator.");
 
       const id = membership.data.workspace_id as string;
-      async function loadRows(table:"leads"|"outreach_drafts") {
+      async function loadRows(table:"leads"|"outreach_drafts"|"activity") {
         const rows=[];
         for(let i=0; ; i+=500){
           const result=await client.from(table).select("*").eq("workspace_id",id)
@@ -316,14 +332,15 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
           if(result.data.length<500) return rows;
         }
       }
-      const [leadRows, draftRows, founderResult] = await Promise.all([
-        loadRows("leads"),loadRows("outreach_drafts"),
+      const [leadRows, draftRows, activityRows, founderResult] = await Promise.all([
+        loadRows("leads"),loadRows("outreach_drafts"),loadRows("activity"),
         client.rpc("is_founder",{w:id}).abortSignal(signal),
       ]);
       if (signal.aborted) return;
       setFounder(founderResult.data===true);
       setOwner(membership.data.role === "owner");
       setWorkspaceId(id);
+      setEvents(activityRows as Entry[]);
       setLeads(leadRows as Lead[]);
       setDrafts(draftRows as Draft[]);
     }
@@ -390,7 +407,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
   function openQualification(lead: Lead) {
     if(!lead.research_facts&&["discovered","under_research","qualified","awaiting_approval"].includes(lead.status))setView("research");
     setSuggestion(null);
-    setDecisions({});setEligibility("Unknown");setToday(Date.now());setFeedback("");setUntil("");setReason("");
+    setDecisions({});setEligibility("Unknown");setToday(Date.now);setFeedback("");setUntil("");setReason("");
     setReviewIntel({...lead.intelligence,pages:lead.intelligence?.pages?.length?lead.intelligence.pages:[{title:lead.source_title,snippet:lead.source_snippet,url:lead.source_url,published_at:null}]});
     const reasons = lead.score_reasons ?? [];
     setQualificationRatings(Object.fromEntries(reasons.map((item) => [item.criterion, item.rating])));
@@ -567,7 +584,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
 
   return (
     <>
-    <Crm view={view} go={v=>{setView(v);setHandoff("");setDraftSaved(false);setDataError("");setActivity(null)}} leads={leads} drafts={drafts} events={events} workspace={workspaceId} email={user?.email} loading={dataLoading||authLoading}
+    <Crm reviews={reviews} view={view} go={v=>{setView(v);setHandoff("");setDraftSaved(false);setDataError("");setActivity(null)}} leads={leads} drafts={drafts} events={events} workspace={workspaceId} email={user?.email} loading={dataLoading||authLoading}
       refresh={refresh} auth={()=>user?signOut():setAuthOpen(true)} review={openQualification} draft={openDraft}
       activity={(id,kind)=>setActivity({id,kind})}
       alerts={<>
@@ -643,17 +660,29 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
             </section>
           )}
 
-          {workspaceId && userId && <Operations availableProviders={providers.available} view={view} events={events} setEvents={setEvents} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
+          {workspaceId && userId && <Operations availableProviders={providers.available} view={view} events={events} activity={activity} close={()=>setActivity(null)} key={workspaceId+"-"+(activity?.id??"")} workspace={workspaceId} user={userId} owner={owner} leads={leads} drafts={drafts} query={query} service={service} market={market} refresh={()=>{setLoadAttempt(n=>n+1);setUsageRefresh(n=>n+1)}}/>}
 
           {view === "outreach" && (
             <section className="panel pipeline-panel">
               <div className="section-heading pipeline-heading"><div><div className="section-icon section-icon-peach"><Icon name="mail" /></div><div><h2>Outreach drafts</h2><p>All drafts require human review. External sending is not enabled.</p></div></div></div>
-              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 ? <EmptyState title="No drafts yet" text="Verify a qualified buyer and open the draft editor." action={() => setView("discovery")} actionLabel="Open discovery" /> : <div className="draft-list">{drafts.map((draft) => {
+              {user && !dataLoading && !loadError && suggestions.length > 0 && <div className="draft-list">
+                <p>Suggested drafts are unsaved. Potential reflects fit and recorded activity. Only logged outcomes confirm meetings and sales.</p>
+                {suggestions.map(l => {
+                  const review = reviews.get(l.id)!;
+                  const editable = !review.procurement && ready(l) && outreachReady(l.research_facts,l.lead_score,l.score_reasons);
+                  return <article className="draft-card" key={l.id}>
+                <strong>{l.company_name} / {review.procurement ? "Procurement enquiry for review only" : "Suggested draft"}</strong>
+                {conversionDetails(l)}
+                <ContactDetails info={l.intelligence} event={review.contact}/>
+                <h3>{review.preview?.subject}</h3><p className="draft-body">{review.preview?.body}</p>
+                <button className="button button-outline" onClick={()=>editable?openDraft(l):openQualification(l)}>{editable?"Edit draft":review.procurement?"Review requirements":"Verify opportunity"}</button>
+              </article>})}</div>}
+              {!user ? <EmptyState title="Sign in to manage drafts" text="Drafts are private to your workspace." action={() => setAuthOpen(true)} /> : dataLoading ? <div className="empty-inline">Loading drafts…</div> : loadError ? <div className="empty-inline">Drafts unavailable</div> : drafts.length === 0 && suggestions.length === 0 ? <EmptyState title="No drafts yet" text="Check for an active opportunity with a business contact and no prior outreach or holds." action={() => setView("contacts")} actionLabel="Review contacts" /> : <div className="draft-list">{drafts.map((draft) => {
                 const linkedLead = leads.find((lead) => lead.id === draft.lead_id);
                 const verification=events.find(row=>row.lead_id===draft.lead_id && row.kind.startsWith("Contact "));
                 const recipient=displayContact(linkedLead?.intelligence,verification);
                 const eligible=linkedLead && !draft.superseded && draft.revision===linkedLead.revision && ready(linkedLead) && outreachReady(linkedLead.research_facts,linkedLead.lead_score,linkedLead.score_reasons) && !["won","lost"].includes(linkedLead.status);
-                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<><ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
+                return <article className="draft-card" key={draft.id}><div className="draft-card-top"><div><span className="draft-tag">{draft.superseded||draft.revision!==linkedLead?.revision?"SUPERSEDED":draft.status === "approved" ? "APPROVED" : "DRAFT"} · {draft.id.slice(0,6)}</span><h3>{draft.subject}</h3></div><span className="draft-date">{formatDate(draft.created_at)}</span></div><p className="draft-company">{linkedLead?.company_name ?? "Saved prospect"}</p>{linkedLead&&<>{conversionDetails(linkedLead)}<ContactDetails info={linkedLead.intelligence} event={verification} /><button className="crm-link" onClick={()=>setView("contacts")}>View contacts</button></>}<p className="draft-body">{draft.body}</p><a className="source-link" href={linkedLead && sourceKey(linkedLead.source_url) ? linkedLead.source_url : undefined} target="_blank" rel="noreferrer">{linkedLead ? "Review source" : "Source unavailable"} <Icon name="arrow" size={13} /></a>
                   {eligible && draft.status === "approved" && <div className="draft-actions">
                     {recipient.verified && draft.approved_contact && draft.approved_contact===verification?.id ? <>
                       {recipient.email && <a className="button button-outline" href={"mailto:"+encodeURIComponent(recipient.email).replace("%40","@")+"?subject="+encodeURIComponent(draft.subject)+"&body="+encodeURIComponent(draft.body)}>Open in email app</a>}
@@ -693,7 +722,7 @@ function Workspace({ user, authLoading, providers }: { user: User | null; authLo
       {qualifyingLead && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (!analysing && !savingQualification && event.target === event.currentTarget) setQualifyingLead(null); }}><section className="modal qualification-modal" role="dialog" aria-modal="true" aria-labelledby="qualification-title"><button className="modal-close" disabled={analysing || savingQualification} onClick={() => setQualifyingLead(null)} aria-label="Close">×</button><p className="eyebrow">{view==="research"?"COMPANY RESEARCH":"EVIDENCE-BASED QUALIFICATION"}</p><h2 id="qualification-title">{view==="research"?"Research":"Score"} {qualifyingLead.company_name}</h2><p className="modal-subtitle">{view==="research"?"Review the evidence and separate facts from hypotheses. Saving research resets prior ratings.":"Rate each criterion from 0 to 4 and cite evidence for every positive rating."} <a href={sourceKey(qualifyingLead.source_url) ? qualifyingLead.source_url : undefined} target="_blank" rel="noreferrer">Review the source ↗</a></p>{view!=="research"&&<div className="qualification-score"><span>Opportunity score ({providers.version})</span><strong>{qualificationScore}<small> / 100</small></strong></div>}<form onSubmit={saveQualification}>
         <div className="draft-evidence">
         <b>{priority(qualificationScore)} | Evidence confidence: {qualifyingLead.confidence??"Unverified"}</b>
-        <p>Outreach: {ready(qualifyingLead)?"Ready for human review":qualifyingLead.gate_reasons?.join(", ")||"Verify identity, dates and requirement"}</p>
+        {conversionDetails(qualifyingLead)}<p>Outreach: {ready(qualifyingLead)?"Ready for human review":qualifyingLead.gate_reasons?.join(", ")||"Verify identity, dates and requirement"}</p>
         <p>V1 {qualificationScoreFor(qualificationRatings)} / V2 {qualificationScoreFor(qualificationRatings,"v2")} | Signal: {reviewIntel.strength??"Unknown"}</p>
         <p>Submission deadline {reviewIntel.deadline || "unknown"}. Check the original notice for the exact cutoff and any amendments.</p>
         <p>{reviewIntel.support} {reviewIntel.contradiction&&<a href={sourceKey(reviewIntel.contradiction)?reviewIntel.contradiction:undefined} target="_blank" rel="noreferrer">Check possible closure</a>}</p>

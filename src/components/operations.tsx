@@ -33,7 +33,6 @@ type Lead = {
 type Props = {
   view: string;
   events: Entry[];
-  setEvents: (rows: Entry[]) => void;
   activity: { id: string; kind: string } | null;
   close: () => void;
   workspace: string;
@@ -78,7 +77,6 @@ const kinds = [
 export function Operations({
   view,
   events,
-  setEvents,
   activity,
   close,
   workspace,
@@ -115,24 +113,6 @@ export function Operations({
   useEffect(() => {
     let active = true;
     async function load() {
-      const rows: Entry[] = [];
-      for (let i = 0; ; i += 500) {
-        const { data, error } = await db
-          .from("activity")
-          .select("*")
-          .eq("workspace_id", workspace)
-          .order("created_at", { ascending: false })
-          .order("id")
-          .range(i, i + 499);
-        if (!active) return;
-        if (error) {
-          setMessage(error.message);
-          return;
-        }
-        rows.push(...data);
-        if (data.length < 500) break;
-      }
-      if (active) setEvents(rows);
       if (!owner) return;
       const result = await db.from("campaigns").select("*")
         .eq("workspace_id", workspace).order("id");
@@ -145,7 +125,7 @@ export function Operations({
     return () => {
       active = false;
     };
-  }, [workspace, db, leads, drafts, setEvents, owner]);
+  }, [workspace, db, leads, drafts, owner]);
   async function execute(action: () => Promise<string>) {
     setBusy(true);
     setMessage("");
