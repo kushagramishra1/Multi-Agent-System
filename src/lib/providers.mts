@@ -1,4 +1,4 @@
-import { sectorOf, type Sector } from "./growth.mts";
+import { matchesSector, type Options } from "./growth.mts";
 import { providerPageSize } from "./source-budget.mts";
 import { sourceKey } from "./evidence.mts";
 import { assess, matchesRequest } from "./signals.mts";
@@ -72,7 +72,7 @@ export function providerFailure(error: unknown) {
   return Response.json({ error: failure.message }, { status: failure.status });
 }
 
-export type SearchInput = { query: string; countryCode?: string; purpose?: "company" | "contact"; signal?: string; limit?: number; discovery?: {topic:string;service:string;sector?:Sector} };
+export type SearchInput = { query: string; countryCode?: string; purpose?: "company" | "contact"; signal?: string; limit?: number; discovery?: {topic:string;service:string;sector?:Options["sector"]} };
 
 const objectives = {
   discovery: "Rank current buyer notices, RFPs, outsourcing and expansion announcements first. Exclude vendor pitches and directories. Extract buyer names, requirements and deadlines.",
@@ -233,7 +233,7 @@ export function sessionProviders(scope:string,reserve:(name:string)=>Promise<voi
       if(!discovery)return pages;
       // Directory-only responses are a miss so the secondary provider gets a chance.
       return pages.filter(page=>{
-        if(discovery.sector && sectorOf(page)!==discovery.sector)return false;
+        if(discovery.sector && !matchesSector(page,discovery.sector))return false;
         const check=assess(page,discovery.service,market);
         return !check.reject && check.rank>=2 && matchesRequest(discovery.topic,page);
       });

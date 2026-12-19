@@ -1,16 +1,16 @@
 import type { Source } from "./agents.mts";
 export type Sector = "private" | "government";
-export type Options = { sector: Sector | "both"; share: number; target: number; strict: boolean };
+export type Options = { sector: Sector | "both"; share: number | null; target: number; strict: boolean };
 export function options(value: Partial<Options> = {}): Options {
   return {
     sector: value.sector === "private" || value.sector === "government" ? value.sector : "both",
-    share: Number.isInteger(value.share) ? Math.min(90, Math.max(10, value.share!)) : 70,
+    share: value.share === null ? null : Number.isInteger(value.share) ? Math.min(90, Math.max(10, value.share!)) : 70,
     target: [5, 10, 20].includes(value.target!) ? value.target! : 5,
     strict: value.strict === true,
   };
 }
-export function plan(o: Options, total: number): [Sector, number][] {
-  if (o.sector !== "both") return [[o.sector, total]];
+export function plan(o: Options, total: number): [Options["sector"], number][] {
+  if (o.sector !== "both" || o.share === null) return [[o.sector, total]];
   const n = Math.max(1, Math.min(total - 1, Math.round((total * o.share) / 100)));
   return [
     ["private", n],
@@ -25,7 +25,26 @@ export function sectorOf(s: Source): Sector {
     ? "government"
     : "private";
 }
-export function sectorQuery(topic: string, sector: Sector, batch = 0) {
+export function matchesSector(source: Source, sector: Options["sector"]) {
+  return sector === "both" || sectorOf(source) === sector;
+}
+
+export function sectorQuery(topic: string, sector: Options["sector"], batch = 0) {
+  if (sector === "both") {
+    const terms = [
+      '("seeking a vendor" OR "request for proposal" OR "looking for a partner")',
+      "invitation to submit proposals",
+      "seeking an implementation partner",
+      "request for quotation",
+      "looking for a service provider",
+      "supplier registration opportunities",
+      "seeking proposals from qualified vendors",
+      "outsourcing requirements",
+      "expression of interest",
+      "accepting bids for services",
+    ];
+    return (terms[batch % terms.length] + " " + topic).slice(0, 400);
+  }
   const intent =
     sector === "government"
       ? '(government OR municipality OR "public university") (tender OR "invites bids" OR RFP)'

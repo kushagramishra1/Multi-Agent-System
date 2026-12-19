@@ -59,9 +59,10 @@ export function DiscoveryControls({
         <label className="field">
           Private search share
           <select
-            value={value.share}
-            onChange={(e) => change({ ...value, share: Number(e.target.value) })}
+            value={value.share ?? ""}
+            onChange={(e) => change({ ...value, share: e.target.value === "" ? null : Number(e.target.value) })}
           >
+            <option value="">No fixed split</option>
             {[10, 20, 30, 40, 50, 60, 70, 80, 90].map((n) => (
               <option key={n} value={n}>
                 {n}% private / {100 - n}% public

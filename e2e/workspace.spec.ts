@@ -32,6 +32,12 @@ for(const width of [390,1440]){
   await expect(page.locator(".auth-submit")).toHaveCount(0);
   await page.getByText("Run agents",{exact:true}).first().click();
   const limit=page.getByRole("combobox",{name:"Source limit",exact:true});
+  const share=page.getByRole("combobox",{name:"Private search share",exact:true}).first();
+  await expect(share).toHaveValue("70");
+  await share.selectOption("90");
+  await expect(share).toHaveValue("90");
+  await share.selectOption({label:"No fixed split"});
+  await expect(share).toHaveValue("");
   await expect(limit.locator("option")).toHaveText(["10","20","30","40","50","60","70","80","90","100"]);
   await expect(limit).toHaveValue("10");
   await limit.selectOption("100");
@@ -40,7 +46,8 @@ for(const width of [390,1440]){
   await expect(page.getByLabel("Industry",{exact:true})).toHaveValue("Technology");
   await page.getByLabel("Company type",{exact:true}).fill("Scaleup");
   await expect(limit).toHaveValue("100");
-  await page.getByLabel("Search by prompt").fill("Find 5 private companies in Canada seeking software development vendors. Check 50 sources.");
+  const audience=width===390 ? "private companies" : "buyers in both sectors";
+  await page.getByLabel("Search by prompt").fill("Find 5 "+audience+" in Canada seeking software development vendors. Check 50 sources.");
   await expect(limit).toHaveValue("50");
   await expect(page.getByRole("combobox",{name:"Market",exact:true})).toHaveValue("Canada");
   await limit.selectOption("100");
@@ -52,7 +59,8 @@ for(const width of [390,1440]){
   expect(body.query).toContain("Scaleup");
   expect(body.query).not.toContain("50 sources");
   expect(body.maxResults).toBe(100);
-  expect(body.growth.sector).toBe("private");
+  expect(body.growth.sector).toBe(width===390 ? "private" : "both");
+  expect(body.growth.share).toBeNull();
   await expect.poll(()=>requests).toEqual([0,1,2,3,4]);
   await expect(page.getByText(/0 of up to 100 unique sources reviewed/)).toBeVisible();
   const schedule=page.getByRole("button",{name:"Schedule this search"});
