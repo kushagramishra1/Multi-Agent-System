@@ -1,13 +1,11 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Seller } from "@/lib/growth.mts";
-import type { Plan } from "@/lib/v3/plan.mts";
+import { processNext } from "@/lib/v3/process";
 import { verify } from "@/lib/v3/verification.mts";
 import { validateDeal } from "@/lib/v3/deals.mts";
 import { verifyBearerUser } from "@/lib/server-auth";
 import { catalog, flags, limit } from "@/lib/v3/config.mts";
 import { allocate, validatePlan } from "@/lib/v3/plan.mts";
-import { osmRows, type Buyer } from "@/lib/v3/discovery.mts";
-import { service, runtime, ensure, candidates, maxCount, region, type Job } from "@/lib/v3/runtime";
+import { osmRows } from "@/lib/v3/discovery.mts";
+import { service, runtime, ensure, maxCount, region } from "@/lib/v3/runtime";
 import { displayContact } from "@/lib/contacts.mts";
 
 export const maxDuration = 240;
@@ -209,27 +207,23 @@ export async function POST(request: Request) {
         const emails = (row.result.contacts ?? []).map((c: { email: string }) => c.email.toLowerCase());
         if (emails.length)
           ensure(
-            await admin
-              .from("v3_suppression")
-              .upsert(
-                emails.map((recipient: string) => ({
-                  workspace_id: w,
-                  recipient,
-                  reason: "Unsubscribed",
-                })),
-              ),
+            await admin.from("v3_suppression").upsert(
+              emails.map((recipient: string) => ({
+                workspace_id: w,
+                recipient,
+                reason: "Unsubscribed",
+              })),
+            ),
           );
       }
       ensure(
-        await admin
-          .from("v3_deal_events")
-          .insert({
-            ...update,
-            workspace_id: w,
-            actor: auth.userId,
-            assignee: body.assignee || null,
-            lead_id: row.lead_id,
-          }),
+        await admin.from("v3_deal_events").insert({
+          ...update,
+          workspace_id: w,
+          actor: auth.userId,
+          assignee: body.assignee || null,
+          lead_id: row.lead_id,
+        }),
       );
       return Response.json({ message: "Sales update recorded." });
     }
@@ -358,91 +352,5 @@ export async function GET(request: Request) {
     return await processNext(admin, admin, w, id, plan, seller);
   } catch {
     return fail("Worker unavailable", 503);
-  }
-}
-
-async function processNext(
-  admin: SupabaseClient,
-  db: SupabaseClient,
-  w: string,
-  run: string,
-  plan: Plan,
-  seller: Seller,
-) {
-  const jobs = () => admin.from("v3_jobs");
-  const runs = () => admin.from("v3_runs");
-  const scoped = { workspace_id: w, run_id: run };
-  const tools = runtime(admin, w);
-  const f = flags();
-  if (plan.frequency !== "once" && !f.AUTOMATED_DISCOVERY) return fail("Scheduling disabled");
-  const claim = ensure(await admin.rpc("v3_claim", { w, r: run }));
-  if (!claim?.length) return Response.json({ idle: true });
-  const item = claim[0];
-  const filter = { ...scoped, id: item.id, lease: item.lease, state: "working" };
-  const active = async () =>
-    ensure(await runs().select("state").match({ workspace_id: w, id: run }).single())?.state ===
-      "active" &&
-    !!ensure(
-      await jobs().select("id").match(filter).gt("lease_until", new Date().toISOString()).maybeSingle(),
-    );
-  try {
-    let result: Record<string, unknown>;
-    if (item.kind === "research") {
-      const buyer = item.input.buyer as Buyer;
-      if (!f.PRIVATE_DISCOVERY && plan.sector !== "government") throw Error();
-      result = await tools.research(db, plan, seller, buyer, active);
-    } else {
-      const buyers = await tools.search(plan, seller, item.kind, item.input.count, item.input.imports);
-      const previous = ensure(
-        await jobs()
-          .select("input")
-          .match({ ...scoped, kind: "research" }),
-      ) as Pick<Job, "input">[];
-      const todo = candidates(
-        buyers,
-        plan,
-        previous.map((j) => j.input.buyer!),
-      ).slice(0, item.input.count);
-      if (!(await active())) throw Error();
-      if (todo.length)
-        ensure(
-          await jobs().upsert(
-            todo.map((row) => ({ ...scoped, ...row })),
-            { onConflict: "workspace_id,run_id,dedup", ignoreDuplicates: true },
-          ),
-        );
-      result = { found: buyers.length, queued: todo.length };
-    }
-    if (!(await active())) throw Error();
-    ensure(
-      await jobs()
-        .update({
-          state: result.skipped ? "skipped" : "done",
-          result,
-          lead_id: result.leadId ?? null,
-          lease: null,
-          lease_until: null,
-          updated_at: new Date().toISOString(),
-          last_error: null,
-        })
-        .match(filter)
-        .select("id")
-        .single(),
-    );
-    return Response.json({ ok: true });
-  } catch {
-    ensure(
-      await jobs()
-        .update({
-          state: item.attempts >= item.max_attempts ? "dead" : "pending",
-          lease: null,
-          lease_until: null,
-          last_error: "Review provider configuration, limits and source availability.",
-          updated_at: new Date().toISOString(),
-          due: new Date(Date.now() + 30000 * 2 ** item.attempts).toISOString(),
-        })
-        .match(filter),
-    );
-    return Response.json({ deferred: true });
   }
 }

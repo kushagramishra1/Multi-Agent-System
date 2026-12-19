@@ -82,3 +82,6 @@ Relative to 0354873.
 - `supabase/tests/acquisition.sql`
 - `tests/v3-runtime.test.mjs`
 - `tests/v3.test.mjs`
+## Supabase automation pilot
+
+Added an opt-in central worker, per-run configuration, Vault-backed HTTP scheduling scripts, scoped retries and hourly metrics. The SQL migration creates no schedules. Background follow-ups require separate authorization.

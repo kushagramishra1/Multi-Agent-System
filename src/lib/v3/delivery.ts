@@ -12,6 +12,7 @@ export async function deliver(
   access: string,
   recipient: string,
   sender: string,
+  background?: string,
 ) {
   const f = flags(),
     w = ids.workspace_id,
@@ -105,7 +106,10 @@ export async function deliver(
     row.result.review?.qualified === true &&
     row.result.review?.eligibility === "ELIGIBLE" &&
     !row.result.review?.portal;
-  const current = ensure(await db.rpc("can_open_draft", { target: m.draft, recipient: contact?.id }));
+  const workerScope = { token: background, w, j: m.job, actor_id: ids.user_id, step_no: m.step };
+  const current = background
+    ? m.step > 0 && ensure(await db.rpc("v3_background_current", workerScope))
+    : ensure(await db.rpc("can_open_draft", { target: m.draft, recipient: contact?.id }));
   if (
     !current ||
     !exact ||
@@ -166,18 +170,16 @@ export async function deliver(
       );
     }
     ensure(
-      await admin
-        .from("v3_outbox")
-        .insert({
-          ...identity,
-          job_id: m.job,
-          draft_id: m.draft,
-          recipient: recipient.toLowerCase(),
-          actor: ids.user_id,
-          sender,
-          content: m,
-          due: m.due,
-        }),
+      await admin.from("v3_outbox").insert({
+        ...identity,
+        job_id: m.job,
+        draft_id: m.draft,
+        recipient: recipient.toLowerCase(),
+        actor: ids.user_id,
+        sender,
+        content: m,
+        due: m.due,
+      }),
     );
     return result("Approval recorded. No message sent.");
   }
@@ -195,7 +197,12 @@ export async function deliver(
     f.live,
     async () =>
       ensure(
-        await admin.rpc("v3_dispatch", { w, l, step_no: m.step, cap: limit("SEND_LIMIT", 5, 50) }),
+        background
+          ? await admin.rpc("v3_background_dispatch", {
+              ...workerScope,
+              cap: limit("SEND_LIMIT", 5, 50),
+            })
+          : await admin.rpc("v3_dispatch", { w, l, step_no: m.step, cap: limit("SEND_LIMIT", 5, 50) }),
       ) === true,
     async (raw) => {
       const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {

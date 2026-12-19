@@ -225,6 +225,7 @@ export function runtime(admin: SupabaseClient, w: string) {
     seller: Seller,
     buyer: Buyer,
     active: () => Promise<boolean>,
+    inlineVerification = true,
   ) {
     const candidate = buyer.website ?? buyer.source.url;
     const website =
@@ -283,7 +284,7 @@ export function runtime(admin: SupabaseClient, w: string) {
     const contacts = f.CONTACT_ENRICHMENT
       ? publishedContacts(evidence, limit("MAX_CONTACTS_PER_COMPANY", 2, 5))
       : [];
-    const verification = f.EMAIL_VERIFICATION && contacts[0] ? await verify(contacts[0]) : undefined;
+    const verification = inlineVerification && f.EMAIL_VERIFICATION && contacts[0] ? await verify(contacts[0]) : undefined;
     const review =
       f.V3_QUALIFICATION && f.BUYING_SIGNALS
         ? qualify(

@@ -1,4 +1,5 @@
 import test from "node:test";
+import assert from "node:assert/strict";
 import {PGlite} from "@electric-sql/pglite";
 import {pgcrypto} from "@electric-sql/pglite/contrib/pgcrypto";
 import {readFileSync,readdirSync} from "node:fs";
@@ -20,6 +21,14 @@ test("Supabase migrations, workspace isolation and versioned review",async()=>{
  }
  await db.exec(file("tests/v2.sql"));
  await db.exec(file("tests/acquisition.sql"));
+ await db.exec(file("tests/background.sql"));
+ await assert.rejects(db.exec(file("automation/02_activate_after_approval.sql")), /Scheduling approval required/);
+ await db.exec("rollback");
+ await assert.rejects(db.exec(file("automation/06_followups_after_separate_approval.sql")), /Live follow-up approval required/);
+ await assert.rejects(db.exec(file("automation/00b_vault_url.sql")), /Choose the exact trusted endpoint/);
+ await db.exec(file("automation/01_configure.sql"));
+ await db.exec(file("automation/01b_optional_checks.sql"));
+ await db.exec(file("automation/05_retry_reviewed.sql"));
  }catch(e){throw Error([e.message,e.where,e.detail,e.position].join(" "))}
  finally{await db.close()}
 });

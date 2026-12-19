@@ -17,3 +17,4 @@ flowchart LR
 ```
 
 Live dispatch also requires production Vercel, V3_DRY_RUN=false and V3_LIVE_SENDING=true. Leave live mode off pending external acceptance. The API uses [Gmail message submission](https://developers.google.com/workspace/gmail/api/guides/sending). No real provider acceptance has been tested.
+See [background automation](AUTOMATION_SETUP.md) for optional inbox polling and independent approval of background follow-ups. Both are disabled by default.

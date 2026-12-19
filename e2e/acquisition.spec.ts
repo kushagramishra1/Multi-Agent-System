@@ -84,3 +84,8 @@ if (process.env.ENABLE_V3 === "true") {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     });
 }
+
+test("central worker rejects an anonymous request", async ({ request }) => {
+  const response = await request.post("/api/v3/worker", { data: { action: "dispatch" } });
+  expect([401, 404]).toContain(response.status());
+});
